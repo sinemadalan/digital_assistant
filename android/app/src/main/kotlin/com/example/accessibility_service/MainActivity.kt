@@ -62,15 +62,11 @@ class MainActivity : FlutterActivity(){
                     getAuthInfo(result)
                 }
                 "saveAuthInfo" -> {
-                    val prefs = getSharedPreferences("gida_cloud_prefs", Context.MODE_PRIVATE)
-                    prefs.edit().apply {
-                        call.argument<String>("token")?.let { putString("token", it) }
-                        call.argument<String>("device_id")?.let { putString("device_id", it) }
-                        call.argument<String>("device_name")?.let { putString("device_name", it) }
-                        call.argument<String>("server_url")?.let { putString("server_url", it) }
-                        apply()
-                    }
-                    result.success(true)
+                    val token: String? = call.argument<String>("token")
+                    val device_id: String? = call.argument<String>("device_id")
+                    val device_name: String? = call.argument<String>("device_name")
+                    val server_url: String? = call.argument<String>("server_url")
+                    setAuthToken(call, result);
                 }
                 "clearAuthInfo" -> {
                     val prefs = getSharedPreferences("gida_cloud_prefs", Context.MODE_PRIVATE)
@@ -207,7 +203,6 @@ class MainActivity : FlutterActivity(){
                 )
                 return@launch
             }
-            result.success(null)
         }
     }
     private fun clearAuthToken(call: MethodCall, result: MethodChannel.Result){

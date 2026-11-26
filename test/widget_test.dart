@@ -8,7 +8,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:accessibility_service/main.dart';
+import 'package:accessibility_service/main_apps.dart';
 
 void main() {
 }
