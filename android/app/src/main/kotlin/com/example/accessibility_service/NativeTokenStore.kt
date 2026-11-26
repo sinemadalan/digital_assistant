@@ -160,7 +160,19 @@ internal data class EncryptedToken(
     val ciphertext: String,
     val iv: String,
 )
-
+data class AuthInfo(
+    val token: String?,
+    val deviceId: String?,
+    val deviceName: String?,
+    val serverUrl: String?,
+) {
+    fun toMethodChannelMap(): Map<String, String?> = mapOf(
+        "token" to token,
+        "device_id" to deviceId,
+        "device_name" to deviceName,
+        "server_url" to serverUrl,
+    )
+}
 private class AndroidKeystoreTokenCipher : TokenCipher {
     override fun encrypt(token: String): EncryptedToken {
         val cipher = Cipher.getInstance(TRANSFORMATION)

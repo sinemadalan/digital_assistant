@@ -1,28 +1,92 @@
 package com.example.accessibility_service
 
-import android.content.ActivityNotFoundException
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.provider.Settings
+import android.view.accessibility.AccessibilityManager
 import androidx.lifecycle.lifecycleScope
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
+import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 class MainActivity : FlutterActivity(){
-    private val EVENT_CHANNEL = "com.your.package/accessibility_status"
-    private val METHOD_CHANNEL = "com.your.package/accessibility_commands"
+    private val EVENT_CHANNEL_STATUS = "com.your.package/accessibility_status"
+    private val METHOD_CHANNEL_COMMANDS = "com.your.package/accessibility_commands"
+
+    private val EVENT_CHANNEL = "com.gida.app/accessibility_events"
+    private val METHOD_CHANNEL = "com.gida.app/accessibility_control"
+
     private val AUTH_EVENT_CHANNEL = "com.your.package/auth_status"
     private val nativeTokenStore by lazy { NativeTokenStore(applicationContext) }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, EVENT_CHANNEL).setStreamHandler(
+            object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    CaptureAccessibilityService.eventSink = events
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    CaptureAccessibilityService.eventSink = null
+                }
+            }
+        )
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, METHOD_CHANNEL).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "isServiceEnabled" -> {
+                    result.success(isAccessibilityServiceEnabled())
+                }
+                "openAccessibilitySettings" -> {
+                    openAccessibilitySettings();
+                }
+                "blockSite" -> {
+                    val url = call.argument<String>("url") ?: ""
+                    val reason = call.argument<String>("reason") ?: "Zararlı içerik tespit edildi"
+                    val blockedImmediately = CaptureAccessibilityService.activeService?.handleBlockCommand(url, reason) ?: false
+                    result.success(blockedImmediately)
+                }
+                "clearBlacklist" -> {
+                    CaptureAccessibilityService.activeService?.clearLocalBlacklist()
+                    result.success(true)
+                }
+                "getAuthInfo" -> {
+                    getAuthInfo(result)
+                }
+                "saveAuthInfo" -> {
+                    val prefs = getSharedPreferences("gida_cloud_prefs", Context.MODE_PRIVATE)
+                    prefs.edit().apply {
+                        call.argument<String>("token")?.let { putString("token", it) }
+                        call.argument<String>("device_id")?.let { putString("device_id", it) }
+                        call.argument<String>("device_name")?.let { putString("device_name", it) }
+                        call.argument<String>("server_url")?.let { putString("server_url", it) }
+                        apply()
+                    }
+                    result.success(true)
+                }
+                "clearAuthInfo" -> {
+                    val prefs = getSharedPreferences("gida_cloud_prefs", Context.MODE_PRIVATE)
+                    prefs.edit().apply {
+                        remove("token")
+                        remove("device_id")
+                        apply()
+                    }
+                    result.success(true)
+                }
+                else -> result.notImplemented()
+            }
+        }
+
         // 1. EventChannel: Stream the status from Android to Flutter
-        EventChannel(flutterEngine.dartExecutor.binaryMessenger, EVENT_CHANNEL)
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, EVENT_CHANNEL_STATUS)
             .setStreamHandler(object : EventChannel.StreamHandler {
                 private var job: Job? = null
 
@@ -58,7 +122,7 @@ class MainActivity : FlutterActivity(){
             })
 
         // 2. MethodChannel: Receive commands from Flutter to Android
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, METHOD_CHANNEL)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, METHOD_CHANNEL_COMMANDS)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "setPaused" -> {
@@ -71,46 +135,10 @@ class MainActivity : FlutterActivity(){
                         result.success(null)
                     }
                     "setAuthToken" -> {
-                        val token = call.argument<String>("token")
-                        if (token.isNullOrBlank()) {
-                            result.error("INVALID_TOKEN", "Authentication token must not be blank.", null)
-                        } else {
-                            lifecycleScope.launch {
-                                try {
-                                    val accepted = nativeTokenStore.synchronizeExistingToken(token)
-                                    if (accepted) CaptureAccessibilityService.notifyAuthTokenAvailable()
-                                    result.success(accepted)
-                                } catch (e: Exception) {
-                                    result.error(
-                                        "TOKEN_STORAGE_ERROR",
-                                        "Unable to persist the authentication token.",
-                                        null,
-                                    )
-                                    return@launch
-                                }
-                            }
-                        }
+                        setAuthToken(call, result);
                     }
                     "installFreshAuthToken" -> {
-                        val token = call.argument<String>("token")
-                        if (token.isNullOrBlank()) {
-                            result.error("INVALID_TOKEN", "Authentication token must not be blank.", null)
-                        } else {
-                            lifecycleScope.launch {
-                                try {
-                                    nativeTokenStore.installFreshToken(token)
-                                    CaptureAccessibilityService.notifyAuthTokenAvailable()
-                                } catch (e: Exception) {
-                                    result.error(
-                                        "TOKEN_STORAGE_ERROR",
-                                        "Unable to persist the fresh authentication token.",
-                                        null,
-                                    )
-                                    return@launch
-                                }
-                                result.success(null)
-                            }
-                        }
+                        installFreshAuthToken(call, result);
                     }
                     "isReauthenticationRequired" -> {
                         lifecycleScope.launch {
@@ -126,19 +154,7 @@ class MainActivity : FlutterActivity(){
                         }
                     }
                     "clearAuthToken" -> {
-                        lifecycleScope.launch {
-                            try {
-                                nativeTokenStore.clearToken()
-                            } catch (e: Exception) {
-                                result.error(
-                                    "TOKEN_STORAGE_ERROR",
-                                    "Unable to clear the authentication token.",
-                                    null,
-                                )
-                                return@launch
-                            }
-                            result.success(null)
-                        }
+                        clearAuthToken(call,result);
                     }
                     "testLocalNotification" -> {
                         try {
@@ -172,6 +188,88 @@ class MainActivity : FlutterActivity(){
     }
 
 
+    private fun getAuthInfo(result: MethodChannel.Result){
+        lifecycleScope.launch {
+            try {
+                val map = mapOf(
+                    "token" to nativeTokenStore.getToken(),
+                    "device_id" to "TODO",
+                    "device_name" to "TODO",
+                    "server_url" to "TODO"
+                )
+                result.success(map)
+
+            } catch (e: Exception) {
+                result.error(
+                    "TOKEN_STORAGE_ERROR",
+                    "Unable to retrieve auth info",
+                    null,
+                )
+                return@launch
+            }
+            result.success(null)
+        }
+    }
+    private fun clearAuthToken(call: MethodCall, result: MethodChannel.Result){
+        lifecycleScope.launch {
+            try {
+                nativeTokenStore.clearToken()
+            } catch (e: Exception) {
+                result.error(
+                    "TOKEN_STORAGE_ERROR",
+                    "Unable to clear the authentication token.",
+                    null,
+                )
+                return@launch
+            }
+            result.success(null)
+        }
+
+    }
+    private fun installFreshAuthToken(call: MethodCall, result: MethodChannel.Result){
+        val token = call.argument<String>("token")
+        if (token.isNullOrBlank()) {
+            result.error("INVALID_TOKEN", "Authentication token must not be blank.", null)
+        } else {
+            lifecycleScope.launch {
+                try {
+                    nativeTokenStore.installFreshToken(token)
+                    CaptureAccessibilityService.notifyAuthTokenAvailable()
+                } catch (e: Exception) {
+                    result.error(
+                        "TOKEN_STORAGE_ERROR",
+                        "Unable to persist the fresh authentication token.",
+                        null,
+                    )
+                    return@launch
+                }
+                result.success(null)
+            }
+        }
+
+    }
+    private fun setAuthToken(call: MethodCall, result: MethodChannel.Result){
+        val token = call.argument<String>("token")
+        if (token.isNullOrBlank()) {
+            result.error("INVALID_TOKEN", "Authentication token must not be blank.", null)
+        } else {
+            lifecycleScope.launch {
+                try {
+                    val accepted = nativeTokenStore.synchronizeExistingToken(token)
+                    if (accepted) CaptureAccessibilityService.notifyAuthTokenAvailable()
+                    result.success(accepted)
+                } catch (e: Exception) {
+                    result.error(
+                        "TOKEN_STORAGE_ERROR",
+                        "Unable to persist the authentication token.",
+                        null,
+                    )
+                    return@launch
+                }
+            }
+        }
+
+    }
     private var notificationPermissionResult: MethodChannel.Result? = null
 
     private fun requestNotificationPermission(result: MethodChannel.Result) {
@@ -240,5 +338,16 @@ class MainActivity : FlutterActivity(){
         } catch (e: Exception) {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
+    }
+    private fun isAccessibilityServiceEnabled(): Boolean {
+        val am = getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
+        val enabledServices = am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+        for (service in enabledServices) {
+            if (service.resolveInfo.serviceInfo.packageName == packageName &&
+                service.resolveInfo.serviceInfo.name == CaptureAccessibilityService::class.java.name) {
+                return true
+            }
+        }
+        return false
     }
 }

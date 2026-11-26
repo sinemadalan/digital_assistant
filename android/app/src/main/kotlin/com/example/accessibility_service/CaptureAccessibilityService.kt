@@ -168,7 +168,7 @@ class CaptureAccessibilityService : AccessibilityService() {
         private val isPackageSettled = ConcurrentHashMap<String, Boolean>()
 
         @Volatile
-        private var activeService: CaptureAccessibilityService? = null
+        var activeService: CaptureAccessibilityService? = null
         private val TARGET_APPS = mapOf(
             "com.instagram.android" to "Instagram",
             "com.whatsapp" to "WhatsApp",
