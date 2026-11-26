@@ -1,6 +1,7 @@
 package com.example.accessibility_service
 
 import android.accessibilityservice.AccessibilityService
+import android.annotation.SuppressLint
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Rect
@@ -60,7 +61,7 @@ object AccessibilityState {
         _isPaused.value = pause
     }
 }
-
+@SuppressLint("NewApi")
 class CaptureAccessibilityService : AccessibilityService() {
 
     private val serviceScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
@@ -203,12 +204,16 @@ class CaptureAccessibilityService : AccessibilityService() {
         if (event == null) return
 
         val packageName = event.packageName?.toString() ?: return
-        val appName = TARGET_APPS[packageName] ?: return
 
         // if (event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
         //     logWindowContentChanged(event, appName)
         // }
 
+        handleApp(event);
+    }
+
+    private fun handleApp(event: AccessibilityEvent){
+        val appName = TARGET_APPS[packageName] ?: return
         // --- SCREENSHOT LOGIC ---
         val now = System.currentTimeMillis()
         val isIgnorable = isIgnorableEvent(event)
