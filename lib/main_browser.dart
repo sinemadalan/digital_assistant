@@ -4,10 +4,6 @@ import 'services/accessibility_service.dart';
 import 'services/content_sender.dart';
 import 'ui/home_screen.dart';
 
-void main() {
-  runApp(const MyApp());
-}
-
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
 
@@ -18,13 +14,12 @@ class MyApp extends StatelessWidget {
         Provider<AccessibilityService>(create: (_) => AccessibilityService()),
         Provider<ContentSender>(create: (_) => ContentSender()),
       ],
-      child: MaterialApp(
-        title: 'GiDA',
-        theme: ThemeData(
+      child: Theme(
+        data: ThemeData(
           colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal),
           useMaterial3: true,
         ),
-        home: const HomeScreen(),
+        child: const HomeScreen(),
       ),
     );
   }
