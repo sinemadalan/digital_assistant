@@ -271,6 +271,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               );
             },
           ),
+          TextButton.icon(
+            icon: const Icon(Icons.navigate_before),
+            label: const Text('Go back'),
+            onPressed: () => Navigator.pop(context),
+          ),
+
         ],
       ),
       body: ListView(

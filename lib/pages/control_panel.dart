@@ -106,7 +106,7 @@ class _ControlPanelState extends State<ControlPanel>
         actions: [
           TextButton.icon(
             icon: const Icon(Icons.navigate_before),
-            label: const Text("Go back to login page"),
+            label: const Text("Go back"),
             onPressed: () {
               Navigator.pushReplacement(
                   context,
