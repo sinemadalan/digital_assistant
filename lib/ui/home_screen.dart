@@ -265,16 +265,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             tooltip: 'Kayıt Geçmişi',
             icon: const Icon(Icons.list_alt),
             onPressed: () {
+              final contentSender = context.read<ContentSender>();
               Navigator.push(
                 context,
-                MaterialPageRoute(builder: (context) => const LogScreen()),
+                MaterialPageRoute(
+                  // 2. Re-provide that exact same instance to the new screen
+                  builder: (_) => Provider<ContentSender>.value(
+                    value: contentSender,
+                    child: const LogScreen(),
+                  ),
+                ),
               );
             },
-          ),
-          TextButton.icon(
-            icon: const Icon(Icons.navigate_before),
-            label: const Text('Go back'),
-            onPressed: () => Navigator.pop(context),
           ),
 
         ],
