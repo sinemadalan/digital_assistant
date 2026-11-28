@@ -32,23 +32,35 @@ class AccessibilityManager {
   }
 
   /// Persists the authentication token in Android's native encrypted store.
-  static Future<bool> setAuthToken(String token) async {
+  static Future<bool> setAuthInfo(String token, String deviceId, String deviceName, String serverUrl) async {
     if (token.trim().isEmpty) {
       throw ArgumentError('Token must not be blank');
     }
-    return await _methodChannel.invokeMethod<bool>('setAuthToken', {
+    return await _methodChannel.invokeMethod<bool>('setAuthInfo', {
           'token': token,
+          'device_id': deviceId,
+          'device_name': deviceName,
+          'server_url': serverUrl,
         }) ??
         false;
   }
 
+  /// get the authentication token in Android's native store.
+
+  static Future<Map<String, String?>?> getAuthInfo() {
+    return _methodChannel.invokeMapMethod<String, String?>('getAuthInfo');
+  }
+
   /// Installs a token returned by a successful enrollment and clears revocation.
-  static Future<void> installFreshAuthToken(String token) async {
+  static Future<void> installFreshAuthInfo(String token, String deviceId, String deviceName, String serverUrl) async {
     if (token.trim().isEmpty) {
       throw ArgumentError('Token must not be blank');
     }
-    await _methodChannel.invokeMethod('installFreshAuthToken', {
+    await _methodChannel.invokeMethod('installFreshAuthInfo', {
       'token': token,
+      'device_id': deviceId,
+      'device_name': deviceName,
+      'server_url': serverUrl,
     });
   }
 
@@ -61,8 +73,8 @@ class AccessibilityManager {
   }
 
   /// Removes the authentication token from Android's native encrypted store.
-  static Future<void> clearAuthToken() async {
-    await _methodChannel.invokeMethod('clearAuthToken');
+  static Future<void> clearAuth() async {
+    await _methodChannel.invokeMethod('clearAuthInfo');
   }
 
   static Future<String> notificationAvailability() async {

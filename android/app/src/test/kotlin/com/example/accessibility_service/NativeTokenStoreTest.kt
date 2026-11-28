@@ -33,7 +33,7 @@ class NativeTokenStoreTest {
         val store = newStore()
         store.installFreshToken("rejected-token")
 
-        store.clearToken()
+        store.clearAuth()
 
         assertNull(store.getToken())
         assertTrue(store.isReauthenticationRequired())
@@ -42,7 +42,7 @@ class NativeTokenStoreTest {
     @Test
     fun reauthenticationStateSurvivesStoreReopen() = runTest {
         val dataStore = FakePreferencesDataStore()
-        NativeTokenStore(dataStore, FakeTokenCipher()).clearToken()
+        NativeTokenStore(dataStore, FakeTokenCipher()).clearAuth()
 
         val reopenedStore = NativeTokenStore(dataStore, FakeTokenCipher())
 
@@ -54,7 +54,7 @@ class NativeTokenStoreTest {
     fun staleStartupSynchronizationCannotClearReauthentication() = runTest {
         val store = newStore()
         store.installFreshToken("old-token")
-        store.clearToken()
+        store.clearAuth()
 
         val accepted = store.synchronizeExistingToken("old-token")
 
@@ -66,7 +66,7 @@ class NativeTokenStoreTest {
     @Test
     fun freshEnrollmentAfterReauthenticationIsExplicitlyAccepted() = runTest {
         val store = newStore()
-        store.clearToken()
+        store.clearAuth()
 
         store.installFreshToken("new-token")
 
@@ -78,8 +78,8 @@ class NativeTokenStoreTest {
     fun repeatedRevokeIsIdempotent() = runTest {
         val store = newStore()
 
-        store.clearToken()
-        store.clearToken()
+        store.clearAuth()
+        store.clearAuth()
 
         assertTrue(store.isReauthenticationRequired())
         assertNull(store.getToken())
@@ -91,7 +91,7 @@ class NativeTokenStoreTest {
         store.installFreshToken("old-token")
 
         val synchronize = async { store.synchronizeExistingToken("old-token") }
-        val revoke = async { store.clearToken() }
+        val revoke = async { store.clearAuth() }
         synchronize.await()
         revoke.await()
 

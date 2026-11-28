@@ -14,7 +14,7 @@ void main() {
       deleteExistingToken: (_) async {},
       postEnrollment: (_, {headers, body, encoding}) async =>
           http.Response('{"token":"fresh-token"}', 201),
-      installEnrollmentToken: (token) async {
+      installEnrollmentInfo: (token, devId, devName, serverUrl) async {
         expect(token, 'fresh-token');
         installCalls += 1;
       },
@@ -34,7 +34,7 @@ void main() {
       deleteExistingToken: (_) async {},
       postEnrollment: (_, {headers, body, encoding}) async =>
           http.Response('', 400),
-      installEnrollmentToken: (_) async => installCalls += 1,
+      installEnrollmentInfo: (_, _, _, _) async => installCalls += 1,
     );
 
     expect(result, EnrollResult.invalidCode);

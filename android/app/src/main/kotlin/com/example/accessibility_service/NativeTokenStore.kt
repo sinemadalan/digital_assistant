@@ -44,7 +44,7 @@ class NativeTokenStore internal constructor(
     /**
      * Synchronizes an already-issued token without overriding a persisted revocation.
      *
-     * The revocation check and write share the same process-wide mutex as [clearToken],
+     * The revocation check and write share the same process-wide mutex as [clearAuth],
      * so a stale startup synchronization cannot race a 401 revocation back to valid.
      */
     suspend fun synchronizeExistingToken(token: String): Boolean {
@@ -80,6 +80,61 @@ class NativeTokenStore internal constructor(
         }
     }
 
+
+    suspend fun installFreshEnrollInfo(token: String, devName: String, devId: String, serverUrl: String){
+        installFreshToken(token)
+        saveDeviceInfo(devName, devId, serverUrl)
+    }
+    suspend fun saveEnrollInfo(token: String, devName: String, devId: String, serverUrl: String): Boolean {
+        return synchronizeExistingToken(token) && saveDeviceInfo(devName, devId, serverUrl)
+    }
+    suspend fun saveDeviceInfo(devName: String, devId: String, serverUrl: String): Boolean {
+
+        return nativeTokenStoreMutex.withLock {
+            dataStore.edit { preferences ->
+                preferences[KEY_DEV_NAME] = devName
+                preferences[KEY_DEV_ID] = devId
+                preferences[KEY_SERVER_URL] = serverUrl
+            }
+            true
+        }
+    }
+
+    suspend fun getDeviceName() : String?{
+        val preferences = try {
+            dataStore.data.first()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return null
+        }
+        return preferences[KEY_DEV_NAME]
+    }
+
+
+    suspend fun getDeviceId() : String?{
+        val preferences = try {
+            dataStore.data.first()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return null
+        }
+        return preferences[KEY_DEV_ID]
+    }
+
+    suspend fun getServerUrl() : String?{
+        val preferences = try {
+            dataStore.data.first()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return null
+        }
+        return preferences[KEY_SERVER_URL]
+    }
+
+
     suspend fun isReauthenticationRequired(): Boolean = nativeTokenStoreMutex.withLock {
         dataStore.data.first()[KEY_TOKEN_REVOKED] == true
     }
@@ -109,12 +164,15 @@ class NativeTokenStore internal constructor(
         }
     }
 
-    suspend fun clearToken() {
+    suspend fun clearAuth() {
         nativeTokenStoreMutex.withLock {
             dataStore.edit { preferences ->
                 preferences[KEY_TOKEN_REVOKED] = true
                 preferences.remove(KEY_CIPHERTEXT)
                 preferences.remove(KEY_IV)
+                preferences.remove(KEY_SERVER_URL)
+                preferences.remove(KEY_DEV_NAME)
+                preferences.remove(KEY_DEV_ID)
             }
         }
     }
@@ -145,6 +203,9 @@ class NativeTokenStore internal constructor(
     suspend fun hasToken(): Boolean = getToken() != null
 
     private companion object {
+        val KEY_DEV_ID = stringPreferencesKey("device_id")
+        val KEY_DEV_NAME = stringPreferencesKey("device_name")
+        val KEY_SERVER_URL = stringPreferencesKey("server_url")
         val KEY_CIPHERTEXT = stringPreferencesKey("ciphertext")
         val KEY_IV = stringPreferencesKey("iv")
         val KEY_TOKEN_REVOKED = booleanPreferencesKey("token_revoked")
