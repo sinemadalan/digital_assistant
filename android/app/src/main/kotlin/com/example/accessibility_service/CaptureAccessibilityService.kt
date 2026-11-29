@@ -285,8 +285,8 @@ class CaptureAccessibilityService : AccessibilityService() {
 
         if (browserPackages.contains(packageName)) return handleBrowser(event);
         // Kullanıcı tarayıcı dışındaki bir uygulamaya (örn. Ana Ekran, WhatsApp) geçtiyse
-        handlePackageChange();
-        handleApp(event);
+        //handlePackageChange(); TODO: HandlePackageChange once, parse browser vs regular app seperately.
+       handleApp(event);
     }
     // Kullanıcı tarayıcı dışındaki bir uygulamaya (örn. Ana Ekran, WhatsApp) geçtiyse
     fun handlePackageChange() {
@@ -942,6 +942,7 @@ class CaptureAccessibilityService : AccessibilityService() {
     }
 
     private fun handleApp(event: AccessibilityEvent){
+        val packageName = event.packageName?.toString() ?: return
         val appName = TARGET_APPS[packageName] ?: return
         // --- SCREENSHOT LOGIC ---
         val now = System.currentTimeMillis()
