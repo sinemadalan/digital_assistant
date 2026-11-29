@@ -268,7 +268,7 @@ class CaptureAccessibilityService : AccessibilityService() {
         }
         super.onDestroy()
     }
-
+    private var parsingBrowser: Boolean = false;
     @RequiresApi(Build.VERSION_CODES.R)
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (AccessibilityState.isPaused.value) return
@@ -283,7 +283,15 @@ class CaptureAccessibilityService : AccessibilityService() {
         //     logWindowContentChanged(event, appName)
         // }
 
-        if (browserPackages.contains(packageName)) return handleBrowser(event);
+        if (browserPackages.contains(packageName)){
+            parsingBrowser=true;
+            return handleBrowser(event)
+        }
+        //else
+        if (parsingBrowser){
+            parsingBrowser=false;
+            handlePackageChange();
+        }
         // Kullanıcı tarayıcı dışındaki bir uygulamaya (örn. Ana Ekran, WhatsApp) geçtiyse
         //handlePackageChange(); TODO: HandlePackageChange once, parse browser vs regular app seperately.
        handleApp(event);
