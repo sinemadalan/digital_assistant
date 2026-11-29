@@ -1,5 +1,4 @@
 import 'package:accessibility_service/Util/EnrollResult.dart';
-import 'package:accessibility_service/pages/control_panel.dart';
 import 'package:flutter/material.dart';
 import '../Util/user_auth_manager.dart' as auth;
 class LoginPage extends StatefulWidget {
@@ -31,9 +30,7 @@ class _LoginPageState extends State<LoginPage> {
 
   @override
   Widget build(BuildContext context) {
-    Future<void> navigateToControlPanel() => widget.onSelectTab(0);
-    );
-
+    void navigateToControlPanel() => widget.onSelectTab(0);
     return Scaffold(
       appBar: AppBar(
         title: const Text('Login'),

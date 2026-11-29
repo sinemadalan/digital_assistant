@@ -1,10 +1,8 @@
 import 'dart:async';
-import 'package:accessibility_service/pages/login_page.dart';
 import 'package:flutter/material.dart';
 
 import '../Util/accessibility_service_manager.dart';
 import '../Util/user_auth_manager.dart' as auth;
-import 'login_page.dart';
 
 class ControlPanel extends StatefulWidget {
   final ValueChanged<int> onSelectTab;
