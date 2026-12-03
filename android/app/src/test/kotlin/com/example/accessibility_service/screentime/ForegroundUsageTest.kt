@@ -1,0 +1,96 @@
+package com.example.accessibility_service.screentime
+
+import com.example.accessibility_service.screentime.UsageEventType.*
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class ForegroundUsageTest {
+    private val first = ForegroundActivity("app.first", "Main")
+    private val second = ForegroundActivity("app.second", "Main")
+
+    @Test
+    fun `clips at midnight and groups time by package`() {
+        val totals = calculateForegroundUsage(
+            sequenceOf(
+                ForegroundUsageEvent(90, RESUMED, first),
+                ForegroundUsageEvent(120, RESUMED, second),
+                ForegroundUsageEvent(121, PAUSED, first),
+                ForegroundUsageEvent(150, PAUSED, second),
+                ForegroundUsageEvent(160, RESUMED, first),
+            ),
+            dayStartMs = 100,
+            endMs = 180,
+            screenAvailableAtEnd = true,
+        )
+
+        assertEquals(mapOf("app.first" to 40L, "app.second" to 30L), totals)
+    }
+
+    @Test
+    fun `keeps counting the new activity when a previous one pauses`() {
+        val detail = first.copy(className = "Detail")
+        val totals = calculateForegroundUsage(
+            sequenceOf(
+                ForegroundUsageEvent(100, RESUMED, first),
+                ForegroundUsageEvent(110, RESUMED, detail),
+                ForegroundUsageEvent(111, PAUSED, first),
+                ForegroundUsageEvent(150, PAUSED, detail),
+            ),
+            dayStartMs = 100,
+            endMs = 180,
+            screenAvailableAtEnd = true,
+        )
+
+        assertEquals(mapOf("app.first" to 50L), totals)
+    }
+
+    @Test
+    fun `excludes screen off and lock screen intervals`() {
+        val totals = calculateForegroundUsage(
+            sequenceOf(
+                ForegroundUsageEvent(100, RESUMED, first),
+                ForegroundUsageEvent(120, SCREEN_OFF),
+                ForegroundUsageEvent(125, LOCKED),
+                ForegroundUsageEvent(150, SCREEN_ON),
+                ForegroundUsageEvent(170, UNLOCKED),
+            ),
+            dayStartMs = 100,
+            endMs = 180,
+            screenAvailableAtEnd = true,
+        )
+
+        assertEquals(mapOf("app.first" to 30L), totals)
+    }
+
+    @Test
+    fun `does not carry an open interval through a reboot`() {
+        val totals = calculateForegroundUsage(
+            sequenceOf(
+                ForegroundUsageEvent(100, RESUMED, first),
+                ForegroundUsageEvent(150, STARTUP),
+                ForegroundUsageEvent(160, RESUMED, second),
+            ),
+            dayStartMs = 100,
+            endMs = 180,
+            screenAvailableAtEnd = true,
+        )
+
+        assertEquals(mapOf("app.second" to 20L), totals)
+    }
+
+    @Test
+    fun `does not extend an open interval while the current screen is locked`() {
+        val totals = calculateForegroundUsage(
+            sequenceOf(
+                ForegroundUsageEvent(100, RESUMED, first),
+                ForegroundUsageEvent(120, PAUSED, first),
+                ForegroundUsageEvent(125, RESUMED, second),
+            ),
+            dayStartMs = 100,
+            endMs = 180,
+            screenAvailableAtEnd = false,
+        )
+
+        assertEquals(mapOf("app.first" to 20L), totals)
+    }
+}

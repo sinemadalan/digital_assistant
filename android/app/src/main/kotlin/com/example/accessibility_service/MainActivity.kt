@@ -7,13 +7,17 @@ import android.content.Intent
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
 import androidx.lifecycle.lifecycleScope
+import com.example.accessibility_service.screentime.ScreenTimeReader
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : FlutterActivity() {
     private val EVENT_CHANNEL_STATUS = "com.your.package/accessibility_status"
@@ -24,9 +28,11 @@ class MainActivity : FlutterActivity() {
 
     private val AUTH_EVENT_CHANNEL = "com.your.package/auth_status"
     private val nativeTokenStore by lazy { NativeTokenStore(applicationContext) }
+    private val screenTimeReader by lazy { ScreenTimeReader(applicationContext) }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        registerScreenTimeChannel(flutterEngine)
 
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, EVENT_CHANNEL).setStreamHandler(
             object : EventChannel.StreamHandler {
@@ -193,6 +199,46 @@ class MainActivity : FlutterActivity() {
             }
     }
 
+
+    private fun registerScreenTimeChannel(flutterEngine: FlutterEngine) {
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.gida.app/screen_time")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "getTodayUsage" -> lifecycleScope.launch {
+                        try {
+                            val usage = screenTimeReader.readToday()
+                            val apps = usage?.let {
+                                withContext(Dispatchers.IO) {
+                                    it.foregroundMillisByPackage.map { (packageName, durationMs) ->
+                                        mapOf(
+                                            "packageName" to packageName,
+                                            "appName" to screenTimeReader.appLabel(packageName),
+                                            "durationMs" to durationMs,
+                                        )
+                                    }
+                                }
+                            }
+                            result.success(apps)
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (_: SecurityException) {
+                            result.success(null)
+                        } catch (_: Exception) {
+                            result.error("USAGE_READ_FAILED", "Unable to read app usage.", null)
+                        }
+                    }
+                    "openUsageAccessSettings" -> {
+                        try {
+                            startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                            result.success(null)
+                        } catch (_: Exception) {
+                            result.error("USAGE_SETTINGS_FAILED", "Unable to open usage access settings.", null)
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+    }
 
     private fun getAuthInfo(result: MethodChannel.Result) {
         lifecycleScope.launch {

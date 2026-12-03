@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../Util/accessibility_service_manager.dart';
 import '../Util/user_auth_manager.dart' as auth;
+import 'screen_time_page.dart';
 
 class ControlPanel extends StatefulWidget {
   final ValueChanged<int> onSelectTab;
@@ -148,6 +149,18 @@ class _ControlPanelState extends State<ControlPanel>
                       ),
                     ),
                   const SizedBox(height: 24),
+                  Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.timelapse),
+                      title: const Text('Ekran Süresi'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => Navigator.of(context).push<void>(
+                        MaterialPageRoute(
+                          builder: (_) => const ScreenTimePage(),
+                        ),
+                      ),
+                    ),
+                  ),
                   if (_reauthenticationRequired)
                     Card(
                       child: Padding(
