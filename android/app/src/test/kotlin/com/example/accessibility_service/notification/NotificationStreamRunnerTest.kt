@@ -177,6 +177,10 @@ private class StreamFixture(private val scope: kotlinx.coroutines.test.TestScope
         retryDelayMillis = { 2000L shl it },
         log = {},
     )
-    fun start() { polling.start(); runner.start() }
+    fun start() {
+        polling.start()
+        scope.testScheduler.runCurrent() // Let startup polling finish before delivering stream events.
+        runner.start()
+    }
     fun close() { runner.close(); polling.close() }
 }
