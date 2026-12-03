@@ -30,7 +30,7 @@ internal class ScreenTimeReader(context: Context) {
     private val appContext = context.applicationContext
 
     @Suppress("DEPRECATION")
-    private fun hasUsageAccess(): Boolean {
+    fun hasUsageAccess(): Boolean {
         val appOps = appContext.getSystemService(AppOpsManager::class.java)
         return when (appOps.checkOpNoThrow(
             AppOpsManager.OPSTR_GET_USAGE_STATS,
@@ -47,27 +47,41 @@ internal class ScreenTimeReader(context: Context) {
 
     // A service can read the same daily totals without a Flutter engine or an Activity.
     suspend fun readToday(): DailyAppUsage? = withContext(Dispatchers.IO) {
-        if (!hasUsageAccess()) return@withContext null
-
         val localDay = Calendar.getInstance()
         val nowMs = localDay.timeInMillis
         localDay.set(Calendar.HOUR_OF_DAY, 0)
         localDay.set(Calendar.MINUTE, 0)
         localDay.set(Calendar.SECOND, 0)
         localDay.set(Calendar.MILLISECOND, 0)
-        val dayStartMs = localDay.timeInMillis
-        // Recover a foreground activity or screen state that started before midnight.
-        localDay.add(Calendar.DAY_OF_YEAR, -1)
-        val usage = appContext.getSystemService(UsageStatsManager::class.java)
-        val events = usage.queryEvents(localDay.timeInMillis, nowMs)
-        if (!hasUsageAccess()) return@withContext null
-        checkNotNull(events) { "Usage history is currently unavailable." }
+        readUsage(localDay.timeInMillis, nowMs, live = true)
+    }
 
-        val screenAvailable = appContext.getSystemService(PowerManager::class.java).isInteractive &&
+    suspend fun readDay(dayStartMs: Long, endMs: Long): DailyAppUsage? = withContext(Dispatchers.IO) {
+        readUsage(dayStartMs, endMs, live = false)
+    }
+
+    private fun readUsage(dayStartMs: Long, endMs: Long, live: Boolean): DailyAppUsage? {
+        if (!hasUsageAccess()) return null
+        // Recover a foreground activity or screen state that started before midnight.
+        val previousDay = Calendar.getInstance().apply {
+            timeInMillis = dayStartMs
+            add(Calendar.DAY_OF_YEAR, -1)
+        }
+        val usage = appContext.getSystemService(UsageStatsManager::class.java)
+        val events = try {
+            usage.queryEvents(previousDay.timeInMillis, endMs)
+        } catch (error: SecurityException) {
+            if (!hasUsageAccess()) return null
+            throw error
+        }
+        if (!hasUsageAccess()) return null
+        if (events == null) throw java.io.IOException("Usage history is currently unavailable.")
+
+        val screenAvailable = live && appContext.getSystemService(PowerManager::class.java).isInteractive &&
             !appContext.getSystemService(KeyguardManager::class.java).isKeyguardLocked
-        val totals = calculateForegroundUsage(events.asForegroundEvents(), dayStartMs, nowMs, screenAvailable)
+        val totals = calculateForegroundUsage(events.asForegroundEvents(), dayStartMs, endMs, screenAvailable)
         val excludedPackages = systemSurfaces()
-        DailyAppUsage(dayStartMs, nowMs, totals.filterKeys { it !in excludedPackages })
+        return DailyAppUsage(dayStartMs, endMs, totals.filterKeys { it !in excludedPackages })
     }
 
     @Suppress("DEPRECATION")
@@ -79,11 +93,11 @@ internal class ScreenTimeReader(context: Context) {
     }
 
     @Suppress("DEPRECATION")
-    fun appPresentation(packageName: String): AppPresentation = try {
+    fun appPresentation(packageName: String, includeIcon: Boolean = true): AppPresentation = try {
         val pm = appContext.packageManager
         val app = pm.getApplicationInfo(packageName, 0)
         val label = pm.getApplicationLabel(app).toString().ifBlank { packageName }
-        val iconPng = try {
+        val iconPng = if (!includeIcon) null else try {
             pm.getApplicationIcon(app).toPng()
         } catch (_: Resources.NotFoundException) {
             null

@@ -8,6 +8,7 @@ import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
 import androidx.lifecycle.lifecycleScope
 import com.example.accessibility_service.screentime.ScreenTimeReader
+import com.example.accessibility_service.screentime.ScreenTimeSyncWorker
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -33,6 +34,7 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         registerScreenTimeChannel(flutterEngine)
+        lifecycleScope.launch { ScreenTimeSyncWorker.scheduleIfEnrolled(applicationContext) }
 
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, EVENT_CHANNEL).setStreamHandler(
             object : EventChannel.StreamHandler {
@@ -293,7 +295,10 @@ class MainActivity : FlutterActivity() {
             lifecycleScope.launch {
                 try {
                     val accepted = nativeTokenStore.saveEnrollInfo(token, device_name, device_id, server_url)
-                    if (accepted) CaptureAccessibilityService.notifyAuthTokenAvailable()
+                    if (accepted) {
+                        CaptureAccessibilityService.notifyAuthTokenAvailable()
+                        ScreenTimeSyncWorker.scheduleIfEnrolled(applicationContext)
+                    }
                     result.success(accepted)
                 } catch (e: Exception) {
                     result.error(
@@ -319,6 +324,7 @@ class MainActivity : FlutterActivity() {
                 try {
                     nativeTokenStore.installFreshEnrollInfo(token, device_name, device_id, server_url)
                     CaptureAccessibilityService.notifyAuthTokenAvailable()
+                    ScreenTimeSyncWorker.scheduleIfEnrolled(applicationContext)
                     result.success(null)
                 } catch (e: Exception) {
                     result.error(
