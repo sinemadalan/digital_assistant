@@ -210,10 +210,12 @@ class MainActivity : FlutterActivity() {
                             val apps = usage?.let {
                                 withContext(Dispatchers.IO) {
                                     it.foregroundMillisByPackage.map { (packageName, durationMs) ->
+                                        val presentation = screenTimeReader.appPresentation(packageName)
                                         mapOf(
                                             "packageName" to packageName,
-                                            "appName" to screenTimeReader.appLabel(packageName),
+                                            "appName" to presentation.label,
                                             "durationMs" to durationMs,
+                                            "iconPng" to presentation.iconPng,
                                         )
                                     }
                                 }

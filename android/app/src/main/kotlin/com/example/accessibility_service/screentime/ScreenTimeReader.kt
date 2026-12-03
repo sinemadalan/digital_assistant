@@ -8,7 +8,12 @@ import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Resources
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.Drawable
 import android.os.PowerManager
+import java.io.ByteArrayOutputStream
 import java.util.Calendar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -18,6 +23,8 @@ internal data class DailyAppUsage(
     val measuredAtMs: Long,
     val foregroundMillisByPackage: Map<String, Long>,
 )
+
+internal data class AppPresentation(val label: String, val iconPng: ByteArray?)
 
 internal class ScreenTimeReader(context: Context) {
     private val appContext = context.applicationContext
@@ -72,12 +79,33 @@ internal class ScreenTimeReader(context: Context) {
     }
 
     @Suppress("DEPRECATION")
-    fun appLabel(packageName: String): String = try {
+    fun appPresentation(packageName: String): AppPresentation = try {
         val pm = appContext.packageManager
-        pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString()
-            .ifBlank { packageName }
+        val app = pm.getApplicationInfo(packageName, 0)
+        val label = pm.getApplicationLabel(app).toString().ifBlank { packageName }
+        val iconPng = try {
+            pm.getApplicationIcon(app).toPng()
+        } catch (_: Resources.NotFoundException) {
+            null
+        }
+        AppPresentation(label, iconPng)
     } catch (_: PackageManager.NameNotFoundException) {
-        packageName
+        AppPresentation(packageName, null)
+    }
+
+    private fun Drawable.toPng(): ByteArray? {
+        val bitmap = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
+        val originalBounds = copyBounds()
+        return try {
+            setBounds(0, 0, bitmap.width, bitmap.height)
+            draw(Canvas(bitmap))
+            ByteArrayOutputStream().use { stream ->
+                if (bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)) stream.toByteArray() else null
+            }
+        } finally {
+            bounds = originalBounds
+            bitmap.recycle()
+        }
     }
 
     private fun UsageEvents.asForegroundEvents(): Sequence<ForegroundUsageEvent> = sequence {

@@ -50,11 +50,19 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Kullanım erişimini aç'), findsNothing);
-      expect(find.text('1 sa 2 dk'), findsOneWidget);
-      expect(find.text('45 sn'), findsOneWidget);
+      final notesRow = find.byKey(const ValueKey('app.notes'));
+      final musicRow = find.byKey(const ValueKey('app.music'));
       expect(
-        tester.getTopLeft(find.text('Müzik')).dy,
-        lessThan(tester.getTopLeft(find.text('Notlar')).dy),
+        find.descendant(of: musicRow, matching: find.text('1 sa 2 dk')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: notesRow, matching: find.text('45 sn')),
+        findsOneWidget,
+      );
+      expect(
+        tester.getTopLeft(musicRow).dy,
+        lessThan(tester.getTopLeft(notesRow).dy),
       );
 
       apps = null;
@@ -79,5 +87,42 @@ void main() {
       find.text('Bugün için uygulama kullanım kaydı bulunamadı.'),
       findsOneWidget,
     );
+  });
+
+  testWidgets('shows the daily total, top five chart and a complete list', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(320, 720));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    apps = [
+      for (var index = 1; index <= 6; index++)
+        {
+          'packageName': 'app.$index',
+          'appName': 'Uygulama $index',
+          'durationMs': index * 60000,
+        },
+    ];
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(2)),
+          child: child!,
+        ),
+        home: const ScreenTimePage(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('21 dk'), findsOneWidget);
+    expect(find.byTooltip('Uygulama 6 · 6 dk'), findsOneWidget);
+    expect(find.byTooltip('Uygulama 1 · 1 dk'), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    final lastApp = find.byKey(const ValueKey('app.1'));
+    await tester.scrollUntilVisible(lastApp, 200);
+    expect(lastApp, findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

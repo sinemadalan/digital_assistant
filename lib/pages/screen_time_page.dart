@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../services/screen_time_service.dart';
+import '../ui/screen_time_usage.dart';
 
 class ScreenTimePage extends StatefulWidget {
   const ScreenTimePage({super.key});
@@ -53,7 +55,12 @@ class _ScreenTimePageState extends State<ScreenTimePage>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: Colors.white,
       appBar: AppBar(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        foregroundColor: const Color(0xFF17243A),
+        systemOverlayStyle: SystemUiOverlayStyle.dark,
         title: const Text('Ekran Süresi'),
         actions: [
           IconButton(
@@ -90,28 +97,7 @@ class _ScreenTimePageState extends State<ScreenTimePage>
               return _message('Bugün için uygulama kullanım kaydı bulunamadı.');
             }
 
-            return ListView.builder(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              itemCount: apps.length + 1,
-              itemBuilder: (context, index) {
-                if (index == 0) {
-                  return Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                    child: Text(
-                      'Bugünkü kullanım',
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                  );
-                }
-
-                final app = apps[index - 1];
-                return ListTile(
-                  key: ValueKey(app.packageName),
-                  title: Text(app.appName),
-                  trailing: Text(_formatDuration(app.duration)),
-                );
-              },
-            );
+            return ScreenTimeUsage(apps: apps);
           },
         ),
       ),
@@ -134,14 +120,5 @@ class _ScreenTimePageState extends State<ScreenTimePage>
         ),
       ),
     );
-  }
-
-  String _formatDuration(Duration duration) {
-    final hours = duration.inHours;
-    final minutes = duration.inMinutes.remainder(60);
-    if (hours > 0) return '$hours sa $minutes dk';
-    if (minutes > 0) return '$minutes dk';
-    if (duration.inSeconds == 0) return '1 sn’den az';
-    return '${duration.inSeconds} sn';
   }
 }

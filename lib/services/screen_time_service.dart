@@ -5,11 +5,13 @@ class AppScreenTime {
     required this.packageName,
     required this.appName,
     required this.duration,
+    this.iconPng,
   });
 
   final String packageName;
   final String appName;
   final Duration duration;
+  final Uint8List? iconPng;
 }
 
 class ScreenTimeService {
@@ -29,6 +31,7 @@ class ScreenTimeService {
         packageName: row['packageName'] as String,
         appName: row['appName'] as String,
         duration: Duration(milliseconds: row['durationMs'] as int),
+        iconPng: row['iconPng'] as Uint8List?,
       );
     }).toList()..sort((a, b) {
       final byDuration = b.duration.compareTo(a.duration);
