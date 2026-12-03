@@ -9,7 +9,7 @@ import './EnrollResult.dart';
 
 final storage = FlutterSecureStorage();
 const AUTHKEY = "JWT-Server-Auth-Token";
-
+const SERVER_URL = "https://api.152-70-40-87.nip.io";
 typedef EnrollmentPost =
     Future<http.Response> Function(
       Uri url, {
@@ -18,28 +18,24 @@ typedef EnrollmentPost =
       Encoding? encoding,
     });
 
-Future<String?> getToken() async {
-  return await storage.read(key: AUTHKEY);
-}
-
 Future<bool> checkIfTokenExists() async {
-  return await storage.containsKey(key: AUTHKEY);
+  return !await AccessibilityManager.isReauthenticationRequired();
 }
 
-Future<bool> writeTokenIfNotExist(String val) async {
+Future<bool> writeTokenIfNotExist(String val, String deviceId, String deviceName, String serverUrl) async {
   if (await checkIfTokenExists() == true) {
     return false;
   }
-  await writeToken(val);
+  await writeToken(val, deviceId, deviceName, serverUrl);
   return true;
 }
 
-Future<void> writeToken(String val) async {
+Future<void> writeToken(String val, String deviceId, String deviceName, String serverUrl) async {
   if (val.trim().isEmpty) {
     throw ArgumentError('Token must not be blank');
   }
   await storage.write(key: AUTHKEY, value: val);
-  await syncTokenToNative(val);
+  await syncTokenToNative(val, deviceId, deviceName, serverUrl);
 }
 
 Future<void> deleteTokenFromSecureStorage() async {
@@ -48,17 +44,17 @@ Future<void> deleteTokenFromSecureStorage() async {
 
 Future<void> forceDeleteToken(bool areYouSure) async {
   if (areYouSure == true) {
-    await AccessibilityManager.clearAuthToken();
+    await AccessibilityManager.clearAuth();
     await deleteTokenFromSecureStorage();
   }
 }
 
-Future<bool> syncTokenToNative(String token) async {
+Future<bool> syncTokenToNative(String token, String deviceId, String deviceName, String serverUrl) async {
   if (token.trim().isEmpty) {
     return false;
   }
   try {
-    return await AccessibilityManager.setAuthToken(token);
+    return await AccessibilityManager.setAuthInfo(token, deviceId, deviceName, serverUrl);
   } catch (e) {
     developer.log(
       'Failed to synchronize the authentication token to Android.',
@@ -96,7 +92,8 @@ Future<bool> synchronizeAuthStateOnStartup({
     return false;
   }
 
-  final token = await (readSecureToken ?? getToken)();
+  final authInfo = await AccessibilityManager.getAuthInfo();
+  final token = authInfo?["token"];
   if (token == null || token.trim().isEmpty) {
     return false;
   }
@@ -104,8 +101,11 @@ Future<bool> synchronizeAuthStateOnStartup({
   final bool accepted;
   try {
     accepted =
-        await (synchronizeNativeToken ?? AccessibilityManager.setAuthToken)(
+        await (synchronizeNativeToken ?? AccessibilityManager.setAuthInfo)(
           token,
+          authInfo?["device_id"],
+          authInfo?["device_name"],
+          authInfo?["server_url"],
         );
   } catch (e) {
     developer.log(
@@ -124,12 +124,12 @@ Future<bool> synchronizeAuthStateOnStartup({
   return true;
 }
 
-Future<void> _installFreshEnrollmentToken(String token) async {
+Future<void> _installFreshEnrollmentInfo(String token, String deviceId, String deviceName, String serverUrl) async {
   if (token.trim().isEmpty) {
     throw ArgumentError('Token must not be blank');
   }
   await storage.write(key: AUTHKEY, value: token);
-  await AccessibilityManager.installFreshAuthToken(token);
+  await AccessibilityManager.installFreshAuthInfo(token, deviceId, deviceName, serverUrl);
 }
 
 Future<EnrollResult> mockEnrollDeviceIfTokenNotExist(
@@ -138,7 +138,9 @@ Future<EnrollResult> mockEnrollDeviceIfTokenNotExist(
   Future<bool> Function()? tokenExists,
   Future<void> Function(bool areYouSure)? deleteExistingToken,
   EnrollmentPost? postEnrollment,
-  Future<void> Function(String token)? installEnrollmentToken,
+  Future<void> Function(String token,
+      String deviceId, String deviceName, String serverUrl
+      )? installEnrollmentInfo,
 }) async {
   try {
     if (await (tokenExists ?? checkIfTokenExists)()) {
@@ -158,8 +160,8 @@ Future<EnrollResult> mockEnrollDeviceIfTokenNotExist(
       final Map<String, dynamic> responseData = jsonDecode(response.body);
 
       final String token = responseData['token'];
-
-      await (installEnrollmentToken ?? _installFreshEnrollmentToken)(token);
+      final String devId = responseData['device_id'];
+      await (installEnrollmentInfo ?? _installFreshEnrollmentInfo)(token, devId, deviceName, SERVER_URL);
 
       return EnrollResult.success;
     } else if (response.statusCode == 400) {
@@ -182,7 +184,7 @@ Future<EnrollResult> skipEnrollWithKeyForDebug(
   if (await checkIfTokenExists()) {
     return EnrollResult.duplicateEnrollment;
   }
-  await writeTokenIfNotExist(token);
+  await _installFreshEnrollmentInfo(token, "debug-id", "debug-device", SERVER_URL);
 
   return EnrollResult.success;
 }

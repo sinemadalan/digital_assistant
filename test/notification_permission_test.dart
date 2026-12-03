@@ -45,9 +45,10 @@ void main() {
   });
 
   Future<void> openPanel(WidgetTester tester) async {
-    await tester.pumpWidget(const MaterialApp(home: ControlPanel()));
-    await tester.pumpAndSettle();
-  }
+    await tester.pumpWidget(
+      MaterialApp(home: ControlPanel(onSelectTab: (_) {})),
+    );
+    await tester.pumpAndSettle();  }
 
   testWidgets('revoked enrollment is reported without leaving the panel', (
     tester,

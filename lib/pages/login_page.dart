@@ -1,10 +1,11 @@
 import 'package:accessibility_service/Util/EnrollResult.dart';
-import 'package:accessibility_service/pages/control_panel.dart';
 import 'package:flutter/material.dart';
 import '../Util/user_auth_manager.dart' as auth;
-
 class LoginPage extends StatefulWidget {
-  const LoginPage({super.key});
+  // 1. Add this parameter
+  final ValueChanged<int> onSelectTab;
+
+  const LoginPage({super.key, required this.onSelectTab});
 
   @override
   State<LoginPage> createState() => _LoginPageState();
@@ -29,21 +30,10 @@ class _LoginPageState extends State<LoginPage> {
 
   @override
   Widget build(BuildContext context) {
-    Future<void> navigateToControlPanel() => Navigator.pushReplacement(
-      context,
-      MaterialPageRoute<void>(builder: (context) => const ControlPanel()),
-    );
-
+    void navigateToControlPanel() => widget.onSelectTab(0);
     return Scaffold(
       appBar: AppBar(
         title: const Text('Login'),
-        actions: [
-          TextButton.icon(
-            label: const Text("Go to control panel"),
-            icon: const Icon(Icons.navigate_next),
-            onPressed: navigateToControlPanel,
-          ),
-        ],
       ),
       body: Center(
         child: SingleChildScrollView(

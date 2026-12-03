@@ -47,7 +47,7 @@ class NotificationsApiClient internal constructor(
         }
         return withContext(ioDispatcher) {
             val response = try {
-                transport.execute(method, path, token)
+                transport.execute(method, path, token!!)
             } catch (_: SocketTimeoutException) {
                 return@withContext NotificationsApiResult.Timeout
             } catch (_: NotificationResponseTooLargeException) {

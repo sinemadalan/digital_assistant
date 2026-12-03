@@ -1,14 +1,13 @@
 import 'dart:async';
-import 'package:accessibility_service/pages/login_page.dart';
 import 'package:flutter/material.dart';
 
 import '../Util/accessibility_service_manager.dart';
 import '../Util/user_auth_manager.dart' as auth;
-import 'login_page.dart';
 
 class ControlPanel extends StatefulWidget {
-  const ControlPanel({super.key});
+  final ValueChanged<int> onSelectTab;
 
+  const ControlPanel({super.key, required this.onSelectTab});
   @override
   State<ControlPanel> createState() => _ControlPanelState();
 }
@@ -57,10 +56,7 @@ class _ControlPanelState extends State<ControlPanel>
     try {
       await auth.deleteTokenFromSecureStorage();
       if (!mounted) return;
-      Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute<void>(builder: (_) => const LoginPage()),
-        (_) => false,
-      );
+      widget.onSelectTab(2);
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -103,18 +99,6 @@ class _ControlPanelState extends State<ControlPanel>
       appBar: AppBar(
         automaticallyImplyLeading: false,
         title: const Text('Accessibility Control'),
-        actions: [
-          TextButton.icon(
-            icon: const Icon(Icons.navigate_before),
-            label: const Text("Go back to login page"),
-            onPressed: () {
-              Navigator.pushReplacement(
-                  context,
-                MaterialPageRoute<void>(builder: (context) => const LoginPage()),
-              );
-            },
-          ),
-        ],
       ),
       body: StreamBuilder<bool>(
         stream: AccessibilityManager.serviceStatusStream,
