@@ -31,7 +31,7 @@ class NotificationStreamTransportTest {
         val events = mutableListOf<SseEvent>()
         (opened as NotificationStreamOpenResult.Connected).session.consume { events.add(it) }
         assertEquals(listOf(SseEvent("ready", "{}")), events)
-        assertTrue(connection.disconnected)
+        assertTrue(connection.disconnectFinished.await(2, TimeUnit.SECONDS))
     }
 
     @Test fun invalidTokenNeverConnectsAnd401IsClassified() = runBlocking {
@@ -92,8 +92,13 @@ private class StreamConnection(
     private val input: InputStream,
 ) : HttpURLConnection(URL("https://example.invalid")) {
     @Volatile var disconnected = false
+    val disconnectFinished = CountDownLatch(1)
     override fun connect() = Unit
-    override fun disconnect() { disconnected = true; input.close() }
+    override fun disconnect() {
+        disconnected = true
+        input.close()
+        disconnectFinished.countDown()
+    }
     override fun usingProxy() = false
     override fun getResponseCode() = status
     override fun getContentType() = "text/event-stream"
