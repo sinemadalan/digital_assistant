@@ -79,6 +79,42 @@ class ForegroundUsageTest {
     }
 
     @Test
+    fun `does not count a previous day activity across an unrecorded screen interruption`() {
+        val today = ForegroundActivity("app.today", "Main")
+        val totals = calculateForegroundUsage(
+            sequenceOf(
+                ForegroundUsageEvent(60, SCREEN_ON),
+                ForegroundUsageEvent(60, STARTUP),
+                ForegroundUsageEvent(90, RESUMED, first),
+                ForegroundUsageEvent(150, SCREEN_ON),
+                ForegroundUsageEvent(160, RESUMED, today),
+                ForegroundUsageEvent(170, PAUSED, today),
+            ),
+            dayStartMs = 100,
+            endMs = 180,
+            screenAvailableAtEnd = true,
+        )
+
+        assertEquals(mapOf("app.today" to 10L), totals)
+    }
+
+    @Test
+    fun `keeps an activity when the first screen on event has no earlier screen state`() {
+        val totals = calculateForegroundUsage(
+            sequenceOf(
+                ForegroundUsageEvent(90, RESUMED, first),
+                ForegroundUsageEvent(120, SCREEN_ON),
+                ForegroundUsageEvent(150, PAUSED, first),
+            ),
+            dayStartMs = 100,
+            endMs = 180,
+            screenAvailableAtEnd = true,
+        )
+
+        assertEquals(mapOf("app.first" to 50L), totals)
+    }
+
+    @Test
     fun `does not extend an open interval while the current screen is locked`() {
         val totals = calculateForegroundUsage(
             sequenceOf(

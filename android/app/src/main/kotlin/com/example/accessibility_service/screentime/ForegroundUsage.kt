@@ -20,20 +20,22 @@ internal fun calculateForegroundUsage(
 ): Map<String, Long> {
     val totals = mutableMapOf<String, Long>()
     val resumedActivities = linkedSetOf<ForegroundActivity>()
-    var screenInteractive = true
+    var screenInteractive: Boolean? = null
     var locked = false
     var segmentStartMs = dayStartMs
 
     fun countUntil(timestampMs: Long) {
-        if (!screenInteractive || locked || timestampMs <= segmentStartMs) return
+        if (screenInteractive == false || locked || timestampMs <= segmentStartMs) return
         val packageName = resumedActivities.lastOrNull()?.packageName ?: return
         totals[packageName] = (totals[packageName] ?: 0L) + (timestampMs - segmentStartMs)
     }
 
     for (event in events) {
         if (event.timestampMs >= endMs) break
-        // If shutdown was never reported, the end of the open interval is unknown.
-        if (event.type != UsageEventType.STARTUP) countUntil(event.timestampMs)
+        // A new screen-on without a screen-off can follow an emulator snapshot restore.
+        val missedScreenOff = event.type == UsageEventType.SCREEN_ON && screenInteractive == true
+        // Without the preceding screen-off or shutdown, the end of the open interval is unknown.
+        if (!missedScreenOff && event.type != UsageEventType.STARTUP) countUntil(event.timestampMs)
         segmentStartMs = maxOf(dayStartMs, segmentStartMs, event.timestampMs)
         when (event.type) {
             UsageEventType.RESUMED -> event.activity?.let {
@@ -42,7 +44,10 @@ internal fun calculateForegroundUsage(
                 resumedActivities.add(it)
             }
             UsageEventType.PAUSED -> event.activity?.let { resumedActivities.remove(it) }
-            UsageEventType.SCREEN_ON -> screenInteractive = true
+            UsageEventType.SCREEN_ON -> {
+                if (missedScreenOff) resumedActivities.clear()
+                screenInteractive = true
+            }
             UsageEventType.SCREEN_OFF -> screenInteractive = false
             UsageEventType.LOCKED -> locked = true
             UsageEventType.UNLOCKED -> locked = false
