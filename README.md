@@ -141,6 +141,11 @@ Beklenen durum `status: ok` değeridir.
 
 ### Terminal 2 — Flutter uygulaması
 
+Ekran süresi testlerinde emülatörün saat dilimini test edilen yerel güne göre ayarlayın.
+Android Studio Device Manager'da emülatörün açılış seçeneğini **Cold Boot** olarak seçin.
+Quick Boot, birkaç gün önceki oturumu yüklerken Android'in eski kullanım kayıtlarının
+zamanlarını ileri kaydırmasına ve bu sürelerin bugünkü toplamda görünmesine yol açabilir.
+
 Önce cihazı kontrol edin:
 
 ```powershell

@@ -129,6 +129,7 @@ internal class ScreenTimeReader(context: Context) {
                 // The legacy move-to-foreground/background events use the same values.
                 UsageEvents.Event.ACTIVITY_RESUMED -> UsageEventType.RESUMED
                 UsageEvents.Event.ACTIVITY_PAUSED -> UsageEventType.PAUSED
+                UsageEvents.Event.ACTIVITY_STOPPED -> UsageEventType.STOPPED
                 UsageEvents.Event.SCREEN_INTERACTIVE -> UsageEventType.SCREEN_ON
                 UsageEvents.Event.SCREEN_NON_INTERACTIVE -> UsageEventType.SCREEN_OFF
                 UsageEvents.Event.KEYGUARD_SHOWN -> UsageEventType.LOCKED
@@ -137,11 +138,10 @@ internal class ScreenTimeReader(context: Context) {
                 UsageEvents.Event.DEVICE_STARTUP -> UsageEventType.STARTUP
                 else -> continue
             }
-            val activity = if (type == UsageEventType.RESUMED || type == UsageEventType.PAUSED) {
-                val packageName = event.packageName ?: continue
-                ForegroundActivity(packageName, event.className)
-            } else {
-                null
+            val activity = when (type) {
+                UsageEventType.RESUMED, UsageEventType.PAUSED, UsageEventType.STOPPED ->
+                    ForegroundActivity(event.packageName ?: continue, event.className)
+                else -> null
             }
             yield(ForegroundUsageEvent(event.timeStamp, type, activity))
         }

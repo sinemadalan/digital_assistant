@@ -1,7 +1,7 @@
 package com.example.accessibility_service.screentime
 
 internal enum class UsageEventType {
-    RESUMED, PAUSED, SCREEN_ON, SCREEN_OFF, LOCKED, UNLOCKED, SHUTDOWN, STARTUP,
+    RESUMED, PAUSED, STOPPED, SCREEN_ON, SCREEN_OFF, LOCKED, UNLOCKED, SHUTDOWN, STARTUP,
 }
 
 internal data class ForegroundActivity(val packageName: String, val className: String?)
@@ -20,6 +20,7 @@ internal fun calculateForegroundUsage(
 ): Map<String, Long> {
     val totals = mutableMapOf<String, Long>()
     val resumedActivities = linkedSetOf<ForegroundActivity>()
+    val awaitingStop = mutableSetOf<ForegroundActivity>()
     var screenInteractive: Boolean? = null
     var locked = false
     var segmentStartMs = dayStartMs
@@ -43,15 +44,28 @@ internal fun calculateForegroundUsage(
                 resumedActivities.remove(it)
                 resumedActivities.add(it)
             }
-            UsageEventType.PAUSED -> event.activity?.let { resumedActivities.remove(it) }
+            UsageEventType.PAUSED -> event.activity?.let {
+                resumedActivities.remove(it)
+                awaitingStop.add(it)
+            }
+            UsageEventType.STOPPED -> event.activity?.let {
+                // Android exposes the class, so a late stop can belong to a previously paused instance.
+                if (!awaitingStop.remove(it)) resumedActivities.remove(it)
+            }
             UsageEventType.SCREEN_ON -> {
-                if (missedScreenOff) resumedActivities.clear()
+                if (missedScreenOff) {
+                    resumedActivities.clear()
+                    awaitingStop.clear()
+                }
                 screenInteractive = true
             }
             UsageEventType.SCREEN_OFF -> screenInteractive = false
             UsageEventType.LOCKED -> locked = true
             UsageEventType.UNLOCKED -> locked = false
-            UsageEventType.SHUTDOWN, UsageEventType.STARTUP -> resumedActivities.clear()
+            UsageEventType.SHUTDOWN, UsageEventType.STARTUP -> {
+                resumedActivities.clear()
+                awaitingStop.clear()
+            }
         }
     }
 

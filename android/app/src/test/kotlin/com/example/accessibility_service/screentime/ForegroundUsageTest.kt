@@ -45,6 +45,60 @@ class ForegroundUsageTest {
     }
 
     @Test
+    fun `a stopped app with a missing pause cannot reappear the next day`() {
+        val launcher = ForegroundActivity("launcher", "Home")
+        val totals = calculateForegroundUsage(
+            sequenceOf(
+                ForegroundUsageEvent(80, RESUMED, first),
+                ForegroundUsageEvent(90, RESUMED, launcher),
+                ForegroundUsageEvent(95, STOPPED, first),
+                ForegroundUsageEvent(130, PAUSED, launcher),
+                ForegroundUsageEvent(140, RESUMED, second),
+            ),
+            dayStartMs = 100,
+            endMs = 160,
+            screenAvailableAtEnd = true,
+        )
+
+        assertEquals(mapOf("launcher" to 30L, "app.second" to 20L), totals)
+    }
+
+    @Test
+    fun `a late stop for a paused instance keeps the newly resumed instance of the same class`() {
+        val totals = calculateForegroundUsage(
+            sequenceOf(
+                ForegroundUsageEvent(100, RESUMED, first),
+                ForegroundUsageEvent(120, PAUSED, first),
+                ForegroundUsageEvent(125, RESUMED, first),
+                ForegroundUsageEvent(130, STOPPED, first),
+            ),
+            dayStartMs = 100,
+            endMs = 155,
+            screenAvailableAtEnd = true,
+        )
+
+        assertEquals(mapOf("app.first" to 50L), totals)
+    }
+
+    @Test
+    fun `cold boot after two days counts only the newly opened app today`() {
+        val today = 2 * 86_400_000L
+        val totals = calculateForegroundUsage(
+            sequenceOf(
+                ForegroundUsageEvent(100, RESUMED, first),
+                ForegroundUsageEvent(150, SHUTDOWN),
+                ForegroundUsageEvent(today + 300_000, STARTUP),
+                ForegroundUsageEvent(today + 310_000, RESUMED, second),
+            ),
+            dayStartMs = today,
+            endMs = today + 315_000,
+            screenAvailableAtEnd = true,
+        )
+
+        assertEquals(mapOf("app.second" to 5_000L), totals)
+    }
+
+    @Test
     fun `excludes screen off and lock screen intervals`() {
         val totals = calculateForegroundUsage(
             sequenceOf(
