@@ -15,9 +15,14 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -35,6 +40,7 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         registerScreenTimeChannel(flutterEngine)
+        registerUsageLimitsChannel(flutterEngine)
         AppLimitsRuntime.get(applicationContext).requestRefresh()
         lifecycleScope.launch { ScreenTimeSyncWorker.scheduleIfEnrolled(applicationContext) }
 
@@ -208,9 +214,13 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.gida.app/screen_time")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
-                    "getTodayUsage" -> lifecycleScope.launch {
+                    "getTodayUsage", "getTodayUsageDurations" -> lifecycleScope.launch {
                         try {
                             val usage = screenTimeReader.readToday()
+                            if (call.method == "getTodayUsageDurations") {
+                                result.success(usage?.foregroundMillisByPackage)
+                                return@launch
+                            }
                             val apps = usage?.let {
                                 withContext(Dispatchers.IO) {
                                     it.foregroundMillisByPackage.map { (packageName, durationMs) ->
@@ -241,9 +251,64 @@ class MainActivity : FlutterActivity() {
                             result.error("USAGE_SETTINGS_FAILED", "Unable to open usage access settings.", null)
                         }
                     }
+                    "refreshUsageLimits" -> {
+                        AppLimitsRuntime.get(applicationContext).requestRefresh()
+                        result.success(null)
+                    }
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    private fun registerUsageLimitsChannel(flutterEngine: FlutterEngine) {
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, "com.gida.app/usage_limits")
+            .setStreamHandler(object : EventChannel.StreamHandler {
+                private var limitsJob: Job? = null
+
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
+                    limitsJob?.cancel()
+                    val runtime = AppLimitsRuntime.get(applicationContext)
+                    runtime.requestRefresh()
+                    limitsJob = lifecycleScope.launch {
+                        try {
+                            runtime.limitSnapshots
+                                .flowOn(Dispatchers.IO)
+                                .retryWhen { error, _ ->
+                                    if (error !is IOException) return@retryWhen false
+                                    events.error("LIMITS_READ_FAILED", "Unable to read app limits.", null)
+                                    delay(15_000L)
+                                    true
+                                }
+                                .collectLatest { snapshot ->
+                                    val apps = withContext(Dispatchers.IO) {
+                                        snapshot?.limits?.values?.filter { it.enabled }?.map { limit ->
+                                            val presentation = screenTimeReader.appPresentation(limit.packageName)
+                                            val name = presentation.label.takeUnless { it == limit.packageName || it.isBlank() }
+                                                ?: limit.appLabel?.takeIf { it.isNotBlank() } ?: limit.packageName
+                                            mapOf(
+                                                "packageName" to limit.packageName,
+                                                "appName" to name,
+                                                "dailyLimitMs" to limit.dailyLimitMs,
+                                                "iconPng" to presentation.iconPng,
+                                            )
+                                        }
+                                    }
+                                    events.success(apps)
+                                }
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (_: Exception) {
+                            events.error("LIMITS_READ_FAILED", "Unable to read app limits.", null)
+                            events.endOfStream()
+                        }
+                    }
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    limitsJob?.cancel()
+                    limitsJob = null
+                }
+            })
     }
 
     private fun getAuthInfo(result: MethodChannel.Result) {

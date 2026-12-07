@@ -33,7 +33,7 @@ internal class AppLimitsRuntime private constructor(context: Context) {
     private val reader = ScreenTimeReader(context)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val refreshRequests = Channel<Unit>(Channel.CONFLATED)
-    private val limits = combine(tokens.tokenChanges, store.cached) { token, cached ->
+    val limitSnapshots = combine(tokens.tokenChanges, store.cached) { token, cached ->
         if (token != null && cached != null && cached.first == limitsCacheOwner(token)) cached.second else null
     }.distinctUntilChanged()
     private val refresher = LimitsRefresher(
@@ -47,7 +47,7 @@ internal class AppLimitsRuntime private constructor(context: Context) {
     private val monitor = LimitMonitor(
         clock = Clock.system(ISTANBUL_ZONE),
         elapsedMillis = SystemClock::elapsedRealtime,
-        loadLimits = { limits.first() },
+        loadLimits = { limitSnapshots.first() },
         readToday = reader::readToday,
         appLabel = { reader.appPresentation(it, includeIcon = false).label },
         post = { AppNotificationManager.getInstance(context).notify(it) },
@@ -77,7 +77,7 @@ internal class AppLimitsRuntime private constructor(context: Context) {
     }
 
     suspend fun watchForeground(foreground: LimitForegroundState) {
-        monitorForeground(foreground, limits, monitor::check, monitor::checkExited)
+        monitorForeground(foreground, limitSnapshots, monitor::check, monitor::checkExited)
     }
 
     companion object {
