@@ -60,7 +60,8 @@ internal class ScreenTimeSync(
             return null
         }
 
-        val pending = state.pending
+        // Recollect queued measurements made with legacy device-local day boundaries.
+        val pending = state.pending?.takeIf { it.zoneId == clock.zone.id }
         if (pending != null && pending.day in oldest..today) {
             transmit(pending, state.pendingFinal)?.let { return it }
         }

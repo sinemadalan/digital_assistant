@@ -133,6 +133,28 @@ class ForegroundUsageTest {
     }
 
     @Test
+    fun `retains completed usage when the screen locks and the device reboots on the same day`() {
+        val totals = calculateForegroundUsage(
+            sequenceOf(
+                ForegroundUsageEvent(110, RESUMED, first),
+                ForegroundUsageEvent(140, SCREEN_OFF),
+                ForegroundUsageEvent(141, LOCKED),
+                ForegroundUsageEvent(160, SHUTDOWN),
+                ForegroundUsageEvent(200, STARTUP),
+                ForegroundUsageEvent(210, SCREEN_ON),
+                ForegroundUsageEvent(215, UNLOCKED),
+                ForegroundUsageEvent(220, RESUMED, first),
+                ForegroundUsageEvent(250, PAUSED, first),
+            ),
+            dayStartMs = 100,
+            endMs = 260,
+            screenAvailableAtEnd = true,
+        )
+
+        assertEquals(mapOf("app.first" to 60L), totals)
+    }
+
+    @Test
     fun `does not count a previous day activity across an unrecorded screen interruption`() {
         val today = ForegroundActivity("app.today", "Main")
         val totals = calculateForegroundUsage(

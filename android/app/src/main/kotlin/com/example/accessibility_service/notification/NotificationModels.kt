@@ -11,6 +11,7 @@ data class AppNotification(
     val payload: Map<String, String> = emptyMap(),
     val timestampMs: Long = System.currentTimeMillis(),
     val onlyAlertOnce: Boolean = false,
+    val tag: String? = null,
 )
 
 /**
@@ -27,6 +28,11 @@ enum class NotificationType(
      */
     CLASSIFICATION_ALERT(
         channelId = "classification_alerts_v1",
+        importance = NotificationImportance.DEFAULT,
+    ),
+
+    APP_LIMIT(
+        channelId = "app_usage_limits",
         importance = NotificationImportance.DEFAULT,
     ),
 

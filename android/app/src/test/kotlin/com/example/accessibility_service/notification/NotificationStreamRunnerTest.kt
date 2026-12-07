@@ -58,6 +58,23 @@ class NotificationStreamRunnerTest {
         fixture.close()
     }
 
+    @Test fun limitsWakeOnReadyChangeAndReconnectWithoutExtraInboxPoll() = runTest {
+        val fixture = StreamFixture(this)
+        fixture.transport.results.add(NotificationStreamOpenResult.Connected(FakeSession(listOf(
+            SseEvent("ready", "{}"), SseEvent("limits_changed", "{}"),
+        ))))
+        fixture.transport.results.add(NotificationStreamOpenResult.Connected(FakeSession(hold = true)))
+        fixture.start()
+        runCurrent()
+        assertEquals(2, fixture.limitsRefreshes)
+        assertEquals(2, fixture.calls)
+        advanceTimeBy(2_000L)
+        runCurrent()
+        assertEquals(3, fixture.limitsRefreshes)
+        assertEquals(2, fixture.calls)
+        fixture.close()
+    }
+
     @Test fun retryAfterOverridesReconnectBackoff() = runTest {
         val fixture = StreamFixture(this)
         fixture.transport.results.add(NotificationStreamOpenResult.Failed(
@@ -158,6 +175,7 @@ private class StreamFixture(private val scope: kotlinx.coroutines.test.TestScope
     val tokens = MutableStateFlow<String?>("token")
     val transport = FakeStreamTransport()
     var calls = 0
+    var limitsRefreshes = 0
     private val polling = NotificationPollingController(
         scope.backgroundScope, tokens,
         createSession = { object : NotificationPollSession {
@@ -176,6 +194,7 @@ private class StreamFixture(private val scope: kotlinx.coroutines.test.TestScope
         nowMillis = { scope.testScheduler.currentTime },
         retryDelayMillis = { 2000L shl it },
         log = {},
+        requestLimitsRefresh = { limitsRefreshes++ },
     )
     fun start() {
         polling.start()

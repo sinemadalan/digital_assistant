@@ -14,9 +14,12 @@ import android.graphics.Canvas
 import android.graphics.drawable.Drawable
 import android.os.PowerManager
 import java.io.ByteArrayOutputStream
-import java.util.Calendar
+import java.time.Instant
+import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+
+internal val ISTANBUL_ZONE: ZoneId = ZoneId.of("Europe/Istanbul")
 
 internal data class DailyAppUsage(
     val dayStartMs: Long,
@@ -45,31 +48,24 @@ internal class ScreenTimeReader(context: Context) {
         }
     }
 
-    // A service can read the same daily totals without a Flutter engine or an Activity.
+    // The screen, upload, and limit checks all measure the same Istanbul day.
     suspend fun readToday(): DailyAppUsage? = withContext(Dispatchers.IO) {
-        val localDay = Calendar.getInstance()
-        val nowMs = localDay.timeInMillis
-        localDay.set(Calendar.HOUR_OF_DAY, 0)
-        localDay.set(Calendar.MINUTE, 0)
-        localDay.set(Calendar.SECOND, 0)
-        localDay.set(Calendar.MILLISECOND, 0)
-        readUsage(localDay.timeInMillis, nowMs, live = true)
+        val now = Instant.now()
+        val start = now.atZone(ISTANBUL_ZONE).toLocalDate().atStartOfDay(ISTANBUL_ZONE).toInstant()
+        readUsage(start.toEpochMilli(), now.toEpochMilli(), live = true, zone = ISTANBUL_ZONE)
     }
 
-    suspend fun readDay(dayStartMs: Long, endMs: Long): DailyAppUsage? = withContext(Dispatchers.IO) {
-        readUsage(dayStartMs, endMs, live = false)
+    suspend fun readDay(dayStartMs: Long, endMs: Long, zone: ZoneId): DailyAppUsage? = withContext(Dispatchers.IO) {
+        readUsage(dayStartMs, endMs, live = false, zone = zone)
     }
 
-    private fun readUsage(dayStartMs: Long, endMs: Long, live: Boolean): DailyAppUsage? {
+    private fun readUsage(dayStartMs: Long, endMs: Long, live: Boolean, zone: ZoneId): DailyAppUsage? {
         if (!hasUsageAccess()) return null
         // Recover a foreground activity or screen state that started before midnight.
-        val previousDay = Calendar.getInstance().apply {
-            timeInMillis = dayStartMs
-            add(Calendar.DAY_OF_YEAR, -1)
-        }
+        val previousDay = Instant.ofEpochMilli(dayStartMs).atZone(zone).minusDays(1).toInstant()
         val usage = appContext.getSystemService(UsageStatsManager::class.java)
         val events = try {
-            usage.queryEvents(previousDay.timeInMillis, endMs)
+            usage.queryEvents(previousDay.toEpochMilli(), endMs)
         } catch (error: SecurityException) {
             if (!hasUsageAccess()) return null
             throw error

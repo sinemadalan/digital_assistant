@@ -10,8 +10,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ScreenTimeSyncTest {
-    private class Fixture {
-        val zone = ZoneId.of("Europe/Berlin")
+    private class Fixture(val zone: ZoneId = ZoneId.of("Europe/Berlin")) {
         var today = LocalDate.parse("2026-10-26")
         var hour = 18
         var progress = ScreenTimeProgress()
@@ -134,5 +133,21 @@ class ScreenTimeSyncTest {
         assertEquals(times[0], times[1])
         assertNotEquals(times[1], times[2])
         assertEquals(f.today, f.progress.lastSentDay)
+    }
+
+    @Test fun queuedSnapshotInLegacyZoneIsRecollectedForTheContractDay() = runTest {
+        val legacy = Fixture()
+        legacy.results.add(ScreenTimeApiResult.NetworkError)
+        legacy.run()
+        val upgraded = Fixture(ISTANBUL_ZONE)
+        upgraded.today = legacy.today.plusDays(1)
+        upgraded.progress = legacy.progress
+
+        assertEquals(SyncOutcome.COMPLETE, upgraded.run())
+        assertEquals(listOf(legacy.today, upgraded.today), upgraded.days)
+        assertEquals(listOf(ISTANBUL_ZONE.id, ISTANBUL_ZONE.id),
+            upgraded.requests.map { it.getString("timezone") })
+        assertEquals(upgraded.midnight(legacy.today) to upgraded.midnight(upgraded.today),
+            upgraded.historicalReads.single())
     }
 }

@@ -9,6 +9,7 @@ import org.json.JSONObject
 /** Full daily totals. A large day uses multiple requests with the same measurement instant. */
 internal class ScreenTimeSnapshot(private val json: JSONObject) {
     val day: LocalDate = LocalDate.parse(json.getString("day"))
+    val zoneId: String = json.getString("timezone")
     private val apps = json.getJSONArray("apps")
 
     fun encode(): String = json.toString()
@@ -22,7 +23,7 @@ internal class ScreenTimeSnapshot(private val json: JSONObject) {
                 for (index in start until minOf(start + MAX_APPS, apps.length())) {
                     batch.put(apps.getJSONObject(index))
                 }
-                yield(envelope(day, json.getString("timezone"), json.getString("measured_at"), batch))
+                yield(envelope(day, zoneId, json.getString("measured_at"), batch))
             }
         }
     }

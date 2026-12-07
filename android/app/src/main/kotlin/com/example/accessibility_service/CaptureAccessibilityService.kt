@@ -2,7 +2,11 @@ package com.example.accessibility_service
 
 import android.accessibilityservice.AccessibilityService
 import android.annotation.SuppressLint
+import android.app.KeyguardManager
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.PixelFormat
@@ -13,6 +17,7 @@ import android.icu.text.SimpleDateFormat
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.util.Log
 import android.util.TypedValue
 import android.view.Display
@@ -25,6 +30,8 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.annotation.RequiresApi
+import androidx.core.content.ContextCompat
+import com.example.accessibility_service.limits.AppLimitsRuntime
 import com.example.accessibility_service.Util.NodeWalker
 import com.example.accessibility_service.Util.BoundsInScreen
 import com.example.accessibility_service.Util.ScreenSummary
@@ -105,6 +112,20 @@ class CaptureAccessibilityService : AccessibilityService() {
     @Volatile
     private var notificationPolling: NotificationPollingController? = null
     private var notificationStream: NotificationStreamRunner? = null
+    private val appLimits by lazy { AppLimitsRuntime.get(applicationContext) }
+    private val limitsForeground = MutableStateFlow<String?>(null)
+    private var limitsMonitoringJob: Job? = null
+    private val limitsPowerManager by lazy { getSystemService(PowerManager::class.java) }
+    private val limitsKeyguardManager by lazy { getSystemService(KeyguardManager::class.java) }
+    private val limitsScreenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_SCREEN_OFF) {
+                limitsForeground.value = null
+            } else {
+                updateLimitsForeground()
+            }
+        }
+    }
     private val debounceJobs = ConcurrentHashMap<String, Job>()
     private val persistentInitializationGate by lazy {
         PipelineInitializationRetryGate(
@@ -209,12 +230,27 @@ class CaptureAccessibilityService : AccessibilityService() {
         AccessibilityState.setRunning(true)
         activeService = this
         Log.i(TAG, "Capture accessibility service connected")
+        appLimits.requestRefresh()
+        if (limitsMonitoringJob == null) {
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_USER_PRESENT)
+            }
+            ContextCompat.registerReceiver(this, limitsScreenReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+            updateLimitsForeground()
+            limitsMonitoringJob = serviceScope.launch(Dispatchers.IO) {
+                appLimits.watchForeground(limitsForeground)
+            }
+        }
         if (notificationPolling == null) {
             notificationPolling = notificationPollingController(applicationContext, serviceScope)
         }
         notificationPolling?.start()
         if (notificationStream == null) {
-            notificationStream = notificationPolling?.let { notificationStreamRunner(applicationContext, serviceScope, it) }
+            notificationStream = notificationPolling?.let {
+                notificationStreamRunner(applicationContext, serviceScope, it, appLimits::requestRefresh)
+            }
         }
         notificationStream?.start()
         if (persistentInitializationGate.tryStart()) {
@@ -225,6 +261,7 @@ class CaptureAccessibilityService : AccessibilityService() {
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
+        stopLimitsMonitoring()
         notificationStream?.close()
         notificationPolling?.stop()
         AccessibilityState.setRunning(false)
@@ -233,6 +270,7 @@ class CaptureAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        stopLimitsMonitoring()
         removeBlockOverlay()
         notificationStream?.close()
         notificationPolling?.close()
@@ -268,11 +306,32 @@ class CaptureAccessibilityService : AccessibilityService() {
         }
         super.onDestroy()
     }
+    private fun updateLimitsForeground(eventPackage: String? = null) {
+        // A screen-on broadcast can arrive while keyguard is still showing. Window events
+        // after unlock must use the current screen state even if USER_PRESENT was missed.
+        limitsForeground.value = if (limitsPowerManager.isInteractive && !limitsKeyguardManager.isKeyguardLocked) {
+            eventPackage ?: rootInActiveWindow?.packageName?.toString()
+        } else {
+            null
+        }
+    }
+
+    private fun stopLimitsMonitoring() {
+        val job = limitsMonitoringJob ?: return
+        job.cancel()
+        limitsMonitoringJob = null
+        unregisterReceiver(limitsScreenReceiver)
+        limitsForeground.value = null
+    }
+
     private var parsingBrowser: Boolean = false;
     @RequiresApi(Build.VERSION_CODES.R)
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (AccessibilityState.isPaused.value) return
         if (event == null) return
+        if (limitsMonitoringJob?.isActive == true && event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            updateLimitsForeground(event.packageName?.toString())
+        }
+        if (AccessibilityState.isPaused.value) return
 
         val packageName = event.packageName?.toString() ?: return
 

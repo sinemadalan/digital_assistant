@@ -7,6 +7,7 @@ import android.content.Intent
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
 import androidx.lifecycle.lifecycleScope
+import com.example.accessibility_service.limits.AppLimitsRuntime
 import com.example.accessibility_service.screentime.ScreenTimeReader
 import com.example.accessibility_service.screentime.ScreenTimeSyncWorker
 import io.flutter.embedding.android.FlutterActivity
@@ -34,6 +35,7 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         registerScreenTimeChannel(flutterEngine)
+        AppLimitsRuntime.get(applicationContext).requestRefresh()
         lifecycleScope.launch { ScreenTimeSyncWorker.scheduleIfEnrolled(applicationContext) }
 
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, EVENT_CHANNEL).setStreamHandler(
@@ -296,6 +298,7 @@ class MainActivity : FlutterActivity() {
                 try {
                     val accepted = nativeTokenStore.saveEnrollInfo(token, device_name, device_id, server_url)
                     if (accepted) {
+                        AppLimitsRuntime.get(applicationContext).requestRefresh()
                         CaptureAccessibilityService.notifyAuthTokenAvailable()
                         ScreenTimeSyncWorker.scheduleIfEnrolled(applicationContext)
                     }
@@ -323,6 +326,7 @@ class MainActivity : FlutterActivity() {
             lifecycleScope.launch {
                 try {
                     nativeTokenStore.installFreshEnrollInfo(token, device_name, device_id, server_url)
+                    AppLimitsRuntime.get(applicationContext).requestRefresh()
                     CaptureAccessibilityService.notifyAuthTokenAvailable()
                     ScreenTimeSyncWorker.scheduleIfEnrolled(applicationContext)
                     result.success(null)

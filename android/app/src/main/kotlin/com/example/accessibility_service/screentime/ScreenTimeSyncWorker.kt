@@ -17,15 +17,16 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.example.accessibility_service.NativeTokenStore
+import com.example.accessibility_service.limits.AppLimitsRuntime
 import com.example.accessibility_service.networking.ScreenTimeApiClient
 import java.io.IOException
 import java.time.Clock
 import java.time.LocalDate
-import java.time.ZoneId
-import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -40,6 +41,13 @@ private val finalKey = booleanPreferencesKey("pending_final")
 
 class ScreenTimeSyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        coroutineScope {
+            launch { AppLimitsRuntime.get(applicationContext).runWorkerCheck() }
+            syncScreenTime()
+        }
+    }
+
+    private suspend fun syncScreenTime(): Result =
         // The periodic request and an enrollment/startup request can run together.
         syncMutex.withLock {
             val tokens = NativeTokenStore(applicationContext)
@@ -56,9 +64,9 @@ class ScreenTimeSyncWorker(context: Context, params: WorkerParameters) : Corouti
                     pendingFinal = prefs[finalKey] ?: false,
                 )
                 val sync = ScreenTimeSync(
-                    clock = Clock.system(ZoneId.of(TimeZone.getDefault().id)),
+                    clock = Clock.system(ISTANBUL_ZONE),
                     readToday = reader::readToday,
-                    readDay = reader::readDay,
+                    readDay = { start, end -> reader.readDay(start, end, ISTANBUL_ZONE) },
                     label = { reader.appPresentation(it, includeIcon = false).label },
                     send = ScreenTimeApiClient()::send,
                     revoke = { tokens.clearTokenIfMatches(it) },
@@ -84,7 +92,6 @@ class ScreenTimeSyncWorker(context: Context, params: WorkerParameters) : Corouti
                 Result.retry()
             }
         }
-    }
 
     companion object {
         private val syncMutex = Mutex()
