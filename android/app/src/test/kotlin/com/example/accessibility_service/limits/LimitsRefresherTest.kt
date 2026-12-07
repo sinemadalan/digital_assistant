@@ -128,13 +128,14 @@ class LimitsRefresherTest {
         val day = LocalDate.of(2026, 12, 7)
         val pkg = "com.example.video"
         var notifications = 0
+        var usageMillis = 58_000L
         val monitor = LimitMonitor(
             clock = Clock.fixed(instant, ISTANBUL_ZONE),
             elapsedMillis = { fixture.now },
             loadLimits = { fixture.store.cached.first()?.second },
             readToday = {
                 DailyAppUsage(day.atStartOfDay(ISTANBUL_ZONE).toInstant().toEpochMilli(),
-                    instant.toEpochMilli(), mapOf(pkg to 60_001L))
+                    instant.toEpochMilli(), mapOf(pkg to usageMillis))
             },
             appLabel = { "Video" },
             post = { notifications++; true },
@@ -142,6 +143,10 @@ class LimitsRefresherTest {
             log = {},
         )
         monitor.check(pkg)
+        assertEquals(0, notifications)
+        fixture.now += 3_000L
+        usageMillis = 61_000L
+        monitor.checkExited(setOf(pkg))
         monitor.check(pkg)
         assertEquals(1, notifications)
         assertTrue(fixture.store.wasPosted(pkg, day))

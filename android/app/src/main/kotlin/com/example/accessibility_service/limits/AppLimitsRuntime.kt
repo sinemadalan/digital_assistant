@@ -14,9 +14,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -74,8 +76,8 @@ internal class AppLimitsRuntime private constructor(context: Context) {
         monitor.check()
     }
 
-    suspend fun watchForeground(foreground: StateFlow<String?>) {
-        monitorForeground(foreground, limits, monitor::check)
+    suspend fun watchForeground(foreground: LimitForegroundState) {
+        monitorForeground(foreground, limits, monitor::check, monitor::checkExited)
     }
 
     companion object {
@@ -89,13 +91,42 @@ internal class AppLimitsRuntime private constructor(context: Context) {
     }
 }
 
+internal class LimitForegroundState {
+    private val foreground = MutableStateFlow<String?>(null)
+    val current = foreground.asStateFlow()
+    private val pendingExits = mutableSetOf<String>()
+    private val exitRequests = Channel<Unit>(Channel.CONFLATED)
+
+    fun update(packageName: String?) {
+        val queued = synchronized(pendingExits) {
+            val previous = foreground.value
+            if (previous == packageName) return
+            val added = previous != null && pendingExits.add(previous)
+            foreground.value = packageName
+            added
+        }
+        if (queued) exitRequests.trySend(Unit)
+    }
+
+    suspend fun checkExits(check: suspend (Set<String>) -> Unit) {
+        for (request in exitRequests) {
+            val packages = synchronized(pendingExits) {
+                pendingExits.toSet().also { pendingExits.clear() }
+            }
+            if (packages.isNotEmpty()) check(packages)
+        }
+    }
+}
+
 internal suspend fun monitorForeground(
-    foreground: Flow<String?>,
+    foreground: LimitForegroundState,
     limits: Flow<LimitsSnapshot?>,
     check: suspend (String) -> Unit,
-) {
-    var previousPackage: String? = null
-    combine(foreground, limits) { pkg, snapshot -> pkg to pkg?.let { snapshot?.limits?.get(it) } }
+    checkExited: suspend (Set<String>) -> Unit,
+) = coroutineScope {
+    // Track exits in a separate coroutine so a new foreground package cannot cancel a final check.
+    launch { foreground.checkExits(checkExited) }
+    combine(foreground.current, limits) { pkg, snapshot -> pkg to pkg?.let { snapshot?.limits?.get(it) } }
         .distinctUntilChanged()
         .retryWhen { cause, _ ->
             if (cause !is IOException) return@retryWhen false
@@ -103,9 +134,6 @@ internal suspend fun monitorForeground(
             true
         }
         .collectLatest { (pkg, limit) ->
-            val previous = previousPackage
-            previousPackage = pkg
-            if (previous != null && previous != pkg) check(previous)
             if (pkg == null) return@collectLatest
             check(pkg)
             if (limit?.enabled != true) return@collectLatest

@@ -32,6 +32,7 @@ import android.widget.TextView
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import com.example.accessibility_service.limits.AppLimitsRuntime
+import com.example.accessibility_service.limits.LimitForegroundState
 import com.example.accessibility_service.Util.NodeWalker
 import com.example.accessibility_service.Util.BoundsInScreen
 import com.example.accessibility_service.Util.ScreenSummary
@@ -113,14 +114,14 @@ class CaptureAccessibilityService : AccessibilityService() {
     private var notificationPolling: NotificationPollingController? = null
     private var notificationStream: NotificationStreamRunner? = null
     private val appLimits by lazy { AppLimitsRuntime.get(applicationContext) }
-    private val limitsForeground = MutableStateFlow<String?>(null)
+    private var limitsForeground: LimitForegroundState? = null
     private var limitsMonitoringJob: Job? = null
     private val limitsPowerManager by lazy { getSystemService(PowerManager::class.java) }
     private val limitsKeyguardManager by lazy { getSystemService(KeyguardManager::class.java) }
     private val limitsScreenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action == Intent.ACTION_SCREEN_OFF) {
-                limitsForeground.value = null
+                limitsForeground?.update(null)
             } else {
                 updateLimitsForeground()
             }
@@ -232,6 +233,8 @@ class CaptureAccessibilityService : AccessibilityService() {
         Log.i(TAG, "Capture accessibility service connected")
         appLimits.requestRefresh()
         if (limitsMonitoringJob == null) {
+            val foreground = LimitForegroundState()
+            limitsForeground = foreground
             val filter = IntentFilter().apply {
                 addAction(Intent.ACTION_SCREEN_OFF)
                 addAction(Intent.ACTION_SCREEN_ON)
@@ -240,7 +243,7 @@ class CaptureAccessibilityService : AccessibilityService() {
             ContextCompat.registerReceiver(this, limitsScreenReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
             updateLimitsForeground()
             limitsMonitoringJob = serviceScope.launch(Dispatchers.IO) {
-                appLimits.watchForeground(limitsForeground)
+                appLimits.watchForeground(foreground)
             }
         }
         if (notificationPolling == null) {
@@ -307,13 +310,15 @@ class CaptureAccessibilityService : AccessibilityService() {
         super.onDestroy()
     }
     private fun updateLimitsForeground(eventPackage: String? = null) {
+        val foreground = limitsForeground ?: return
         // A screen-on broadcast can arrive while keyguard is still showing. Window events
         // after unlock must use the current screen state even if USER_PRESENT was missed.
-        limitsForeground.value = if (limitsPowerManager.isInteractive && !limitsKeyguardManager.isKeyguardLocked) {
+        val packageName = if (limitsPowerManager.isInteractive && !limitsKeyguardManager.isKeyguardLocked) {
             eventPackage ?: rootInActiveWindow?.packageName?.toString()
         } else {
             null
         }
+        foreground.update(packageName)
     }
 
     private fun stopLimitsMonitoring() {
@@ -321,7 +326,7 @@ class CaptureAccessibilityService : AccessibilityService() {
         job.cancel()
         limitsMonitoringJob = null
         unregisterReceiver(limitsScreenReceiver)
-        limitsForeground.value = null
+        limitsForeground = null
     }
 
     private var parsingBrowser: Boolean = false;

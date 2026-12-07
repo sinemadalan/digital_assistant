@@ -33,23 +33,25 @@ internal class LimitMonitor(
     private val pendingRecords = mutableMapOf<String, LocalDate>()
 
     /** Without a package, check every enabled limit against a single usage reading. */
-    suspend fun check(packageName: String? = null) = mutex.withLock {
+    suspend fun check(packageName: String? = null) = checkPackages(packageName?.let { setOf(it) }, freshUsage = false)
+
+    suspend fun checkExited(packages: Set<String>) = checkPackages(packages, freshUsage = true)
+
+    private suspend fun checkPackages(packages: Set<String>?, freshUsage: Boolean) = mutex.withLock {
         try {
             val initial = loadLimits()?.limits.orEmpty()
-            if (packageName != null && initial[packageName]?.enabled != true) {
-                log("package=$packageName notification=skipped limit=disabled_or_missing")
+            val hasEnabledLimit = packages?.any { initial[it]?.enabled == true } ?: initial.values.any { it.enabled }
+            if (!hasEnabledLimit) {
+                packages?.forEach { log("package=$it notification=skipped limit=disabled_or_missing") }
                 return@withLock
             }
-            if (initial.values.none { it.enabled }) return@withLock
 
             val day = today()
-            val usage = usageFor(day) ?: return@withLock
+            val usage = usageFor(day, freshUsage) ?: return@withLock
             // The cache may have been replaced while Android was reading usage history.
             val current = loadLimits()?.limits.orEmpty()
-            if (packageName != null) {
-                checkLimit(packageName, current[packageName], day, usage)
-            } else {
-                current.forEach { (pkg, limit) -> checkLimit(pkg, limit, day, usage) }
+            for (pkg in packages ?: current.keys) {
+                checkLimit(pkg, current[pkg], day, usage)
             }
         } catch (_: IOException) {
             log("monitor unavailable: usage history or local storage")
@@ -58,10 +60,11 @@ internal class LimitMonitor(
         }
     }
 
-    private suspend fun usageFor(day: LocalDate): DailyAppUsage? {
+    private suspend fun usageFor(day: LocalDate, fresh: Boolean): DailyAppUsage? {
         val startMs = day.atStartOfDay(ISTANBUL_ZONE).toInstant().toEpochMilli()
-        cachedUsage?.let {
-            if (it.dayStartMs == startMs && elapsedMillis() - cachedAtMs < 5_000L) return it
+        val cached = cachedUsage
+        if (!fresh && cached != null && cached.dayStartMs == startMs && elapsedMillis() - cachedAtMs < 5_000L) {
+            return cached
         }
         val usage = readToday()?.takeIf { it.dayStartMs == startMs }
         cachedUsage = usage

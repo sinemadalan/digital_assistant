@@ -155,10 +155,13 @@ class LimitMonitorTest {
     }
 
     @Test fun foregroundChecksRepeatEveryMinuteOnlyForEnabledLimitAndRecheckOnUpdate() = runTest {
-        val foreground = MutableStateFlow<String?>(VIDEO)
+        val foreground = LimitForegroundState().apply { update(VIDEO) }
         val limits = MutableStateFlow(snapshot(limit(VIDEO, enabled = false)))
         val checked = mutableListOf<String>()
-        backgroundScope.launch { monitorForeground(foreground, limits) { checked.add(it) } }
+        val exited = mutableListOf<String>()
+        backgroundScope.launch {
+            monitorForeground(foreground, limits, check = { checked.add(it) }, checkExited = { exited.addAll(it) })
+        }
         runCurrent()
         advanceTimeBy(60_000L)
         runCurrent()
@@ -168,11 +171,69 @@ class LimitMonitorTest {
         advanceTimeBy(60_000L)
         runCurrent()
         assertEquals(listOf(VIDEO, VIDEO, VIDEO), checked)
-        foreground.value = MUSIC
+        foreground.update(MUSIC)
         runCurrent()
         advanceTimeBy(60_000L)
         runCurrent()
-        assertEquals(listOf(VIDEO, VIDEO, VIDEO, VIDEO, MUSIC), checked)
+        assertEquals(listOf(VIDEO, VIDEO, VIDEO, MUSIC), checked)
+        assertEquals(listOf(VIDEO), exited)
+    }
+
+    @Test fun lockingTheScreenChecksTheThresholdWithFreshUsage() = runTest {
+        val fixture = Fixture()
+        val rule = limit(VIDEO)
+        fixture.setLimits(rule)
+        fixture.usage = mapOf(VIDEO to 58_000L)
+        val foreground = LimitForegroundState().apply { update(VIDEO) }
+        backgroundScope.launch {
+            monitorForeground(foreground, MutableStateFlow(snapshot(rule)), fixture.monitor::check, fixture.monitor::checkExited)
+        }
+        runCurrent()
+        assertEquals(1, fixture.reads)
+        assertTrue(fixture.sender.posted.isEmpty())
+
+        fixture.elapsed += 3_000L
+        fixture.usage = mapOf(VIDEO to 61_000L)
+        foreground.update(null)
+        runCurrent()
+
+        assertEquals(2, fixture.reads)
+        assertEquals("app-limit:2026-12-07:$VIDEO", fixture.sender.posted.single().tag)
+        fixture.monitor.check(VIDEO)
+        assertEquals(2, fixture.reads)
+        assertEquals(1, fixture.sender.posted.size)
+    }
+
+    @Test fun rapidTransitionsKeepTheRunningExitCheckAndBatchLaterExits() = runTest {
+        val fixture = Fixture()
+        val photos = "com.example.photos"
+        val rules = arrayOf(limit(VIDEO), limit(MUSIC), limit(photos))
+        fixture.setLimits(*rules)
+        fixture.usage = rules.associate { it.packageName to 61_000L }
+        val allowReadToFinish = CompletableDeferred<Unit>()
+        fixture.onRead = { allowReadToFinish.await() }
+        val foreground = LimitForegroundState()
+        backgroundScope.launch {
+            monitorForeground(foreground, MutableStateFlow(snapshot(*rules)), check = {}, checkExited = fixture.monitor::checkExited)
+        }
+
+        foreground.update(VIDEO)
+        foreground.update(MUSIC)
+        runCurrent()
+        assertEquals(1, fixture.reads)
+        foreground.update(photos)
+        foreground.update(null)
+        runCurrent()
+        assertTrue(fixture.sender.posted.isEmpty())
+
+        allowReadToFinish.complete(Unit)
+        runCurrent()
+
+        assertEquals(2, fixture.reads)
+        assertEquals(
+            listOf(VIDEO, MUSIC, photos).map { "app-limit:2026-12-07:$it" },
+            fixture.sender.posted.map { it.tag },
+        )
     }
 
     private class Fixture {
