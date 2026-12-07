@@ -17,8 +17,11 @@ internal fun calculateForegroundUsage(
     dayStartMs: Long,
     endMs: Long,
     screenAvailableAtEnd: Boolean,
+    checkpoint: DailyAppUsage? = null,
 ): Map<String, Long> {
     val totals = mutableMapOf<String, Long>()
+    val checkpointTime = checkpoint?.measuredAtMs ?: dayStartMs
+    val missingBeforeCheckpoint = checkpoint?.foregroundMillisByPackage?.toMutableMap()
     val resumedActivities = linkedSetOf<ForegroundActivity>()
     val awaitingStop = mutableSetOf<ForegroundActivity>()
     var screenInteractive: Boolean? = null
@@ -29,6 +32,13 @@ internal fun calculateForegroundUsage(
         if (screenInteractive == false || locked || timestampMs <= segmentStartMs) return
         val packageName = resumedActivities.lastOrNull()?.packageName ?: return
         totals[packageName] = (totals[packageName] ?: 0L) + (timestampMs - segmentStartMs)
+
+        if (segmentStartMs < checkpointTime && missingBeforeCheckpoint != null) {
+            val remaining = missingBeforeCheckpoint[packageName] ?: return
+            val covered = minOf(timestampMs, checkpointTime) - segmentStartMs
+            if (covered >= remaining) missingBeforeCheckpoint.remove(packageName)
+            else missingBeforeCheckpoint[packageName] = remaining - covered
+        }
     }
 
     for (event in events) {
@@ -70,5 +80,9 @@ internal fun calculateForegroundUsage(
     }
 
     if (screenAvailableAtEnd) countUntil(endMs)
+    // Keep observed usage after the checkpoint intact and restore only the missing earlier usage.
+    missingBeforeCheckpoint?.forEach { (packageName, missing) ->
+        totals[packageName] = (totals[packageName] ?: 0L) + missing
+    }
     return totals
 }
