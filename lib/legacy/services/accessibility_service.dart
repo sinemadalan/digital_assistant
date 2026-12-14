@@ -1,3 +1,5 @@
+import 'dart:developer' as developer;
+
 import 'dart:convert';
 import 'dart:async';
 import 'package:flutter/services.dart';
@@ -22,7 +24,7 @@ class AccessibilityService {
     try {
       await _methodChannel.invokeMethod('openAccessibilitySettings');
     } on PlatformException catch (e) {
-      print("Failed to open accessibility settings: '${e.message}'.");
+      developer.log('Failed to open accessibility settings.', name: 'accessibility_service', error: e);
     }
   }
 
@@ -34,7 +36,7 @@ class AccessibilityService {
       });
       return blocked ?? false;
     } on PlatformException catch (e) {
-      print("Failed to invoke blockSite: '${e.message}'.");
+      developer.log('Failed to invoke blockSite.', name: 'accessibility_service', error: e);
       return false;
     }
   }
@@ -43,7 +45,7 @@ class AccessibilityService {
     try {
       await _methodChannel.invokeMethod('clearBlacklist');
     } on PlatformException catch (e) {
-      print("Failed to clear local blacklist: '${e.message}'.");
+      developer.log('Failed to clear local blacklist.', name: 'accessibility_service', error: e);
     }
   }
 
@@ -72,7 +74,7 @@ class AccessibilityService {
         'server_url': serverUrl,
       });
     } on PlatformException catch (e) {
-      print("Failed to save auth info: '${e.message}'.");
+      developer.log('Failed to save auth info.', name: 'accessibility_service', error: e);
     }
   }
 
@@ -80,7 +82,7 @@ class AccessibilityService {
     try {
       await _methodChannel.invokeMethod('clearAuthInfo');
     } on PlatformException catch (e) {
-      print("Failed to clear auth info: '${e.message}'.");
+      developer.log('Failed to clear auth info.', name: 'accessibility_service', error: e);
     }
   }
 
@@ -96,7 +98,7 @@ class AccessibilityService {
       }
       return CapturedContent.fromMap(map);
     }).handleError((error) {
-      print('Error receiving from event channel: $error');
+      developer.log('Error receiving from event channel.', name: 'accessibility_service', error: error);
     });
     return _contentStream!;
   }

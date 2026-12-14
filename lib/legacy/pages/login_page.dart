@@ -1,4 +1,6 @@
-import 'package:accessibility_service/Util/EnrollResult.dart';
+import 'dart:developer' as developer;
+
+import 'package:accessibility_service/legacy/Util/enroll_result.dart';
 import 'package:flutter/material.dart';
 import '../Util/user_auth_manager.dart' as auth;
 class LoginPage extends StatefulWidget {
@@ -16,7 +18,7 @@ class _LoginPageState extends State<LoginPage> {
   final TextEditingController _deviceNameController = TextEditingController();
   final TextEditingController _debugTokenController = TextEditingController(
     text:
-        "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIwMWEwNTgyMS02NTg4LTdlNDQtODg4OC1mMDNlYmEwOTEyY2MiLCJ0eXAiOiJkZXZpY2UiLCJpYXQiOjE3ODgxODQ5Nzh9.x_90gl0Tc9jqkoygWj5nB2MX9RlXvuoBsU3diMo-9Ug",
+        "",
   );
 
   // 3. Dispose of controllers when the widget is destroyed
@@ -50,7 +52,7 @@ class _LoginPageState extends State<LoginPage> {
                 if (result == EnrollResult.success) {
                   navigateToControlPanel();
                 } else {
-                  print("Error: $result");
+                  developer.log('Enrollment failed: $result', name: 'legacy_login');
                   if (context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Error: $result")));
                   }
@@ -73,7 +75,7 @@ class _LoginPageState extends State<LoginPage> {
                   if (result == EnrollResult.success) {
                     navigateToControlPanel();
                   } else {
-                    print("Error: $result");
+                    developer.log('Debug enrollment failed: $result', name: 'legacy_login');
                     if (context.mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Error: $result")));
                     }

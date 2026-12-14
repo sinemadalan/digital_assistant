@@ -8,12 +8,14 @@ class EnrollResult {
   final String? deviceId;
   final String? token;
   final String? errorMessage;
+  final int? statusCode;
 
   const EnrollResult({
     required this.success,
     this.deviceId,
     this.token,
     this.errorMessage,
+    this.statusCode,
   });
 }
 
@@ -181,6 +183,7 @@ class ContentSender {
       return EnrollResult(
         success: false,
         errorMessage: 'Eşleştirme başarısız (${e.response?.statusCode ?? "Ağ"}): $detail',
+        statusCode: e.response?.statusCode,
       );
     } catch (e) {
       return EnrollResult(

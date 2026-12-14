@@ -1,5 +1,5 @@
-import 'package:accessibility_service/pages/screen_time_page.dart';
-import 'package:accessibility_service/pages/usage_limits_page.dart';
+import 'package:accessibility_service/legacy/pages/screen_time_page.dart';
+import 'package:accessibility_service/legacy/pages/usage_limits_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';

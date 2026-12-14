@@ -5,11 +5,11 @@ import 'dart:developer' as developer;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import './accessibility_service_manager.dart';
-import './EnrollResult.dart';
+import './enroll_result.dart';
 
 final storage = FlutterSecureStorage();
-const AUTHKEY = "JWT-Server-Auth-Token";
-const SERVER_URL = "https://api.152-70-40-87.nip.io";
+const authKey = "JWT-Server-Auth-Token";
+const defaultServerUrl = "https://api.152-70-40-87.nip.io";
 typedef EnrollmentPost =
     Future<http.Response> Function(
       Uri url, {
@@ -34,12 +34,12 @@ Future<void> writeToken(String val, String deviceId, String deviceName, String s
   if (val.trim().isEmpty) {
     throw ArgumentError('Token must not be blank');
   }
-  await storage.write(key: AUTHKEY, value: val);
+  await storage.write(key: authKey, value: val);
   await syncTokenToNative(val, deviceId, deviceName, serverUrl);
 }
 
 Future<void> deleteTokenFromSecureStorage() async {
-  await storage.delete(key: AUTHKEY);
+  await storage.delete(key: authKey);
 }
 
 Future<void> forceDeleteToken(bool areYouSure) async {
@@ -128,7 +128,7 @@ Future<void> _installFreshEnrollmentInfo(String token, String deviceId, String d
   if (token.trim().isEmpty) {
     throw ArgumentError('Token must not be blank');
   }
-  await storage.write(key: AUTHKEY, value: token);
+  await storage.write(key: authKey, value: token);
   await AccessibilityManager.installFreshAuthInfo(token, deviceId, deviceName, serverUrl);
 }
 
@@ -161,7 +161,7 @@ Future<EnrollResult> mockEnrollDeviceIfTokenNotExist(
 
       final String token = responseData['token'];
       final String devId = responseData['device_id'];
-      await (installEnrollmentInfo ?? _installFreshEnrollmentInfo)(token, devId, deviceName, SERVER_URL);
+      await (installEnrollmentInfo ?? _installFreshEnrollmentInfo)(token, devId, deviceName, defaultServerUrl);
 
       return EnrollResult.success;
     } else if (response.statusCode == 400) {
@@ -172,7 +172,11 @@ Future<EnrollResult> mockEnrollDeviceIfTokenNotExist(
       return EnrollResult.serverError;
     }
   } catch (e) {
-    print('Network or parsing error during enrollment: $e');
+    developer.log(
+      'Network or parsing error during enrollment.',
+      name: 'user_auth_manager',
+      error: e,
+    );
     return EnrollResult.networkError;
   }
 }
@@ -184,7 +188,7 @@ Future<EnrollResult> skipEnrollWithKeyForDebug(
   if (await checkIfTokenExists()) {
     return EnrollResult.duplicateEnrollment;
   }
-  await _installFreshEnrollmentInfo(token, "debug-id", "debug-device", SERVER_URL);
+  await _installFreshEnrollmentInfo(token, "debug-id", "debug-device", defaultServerUrl);
 
   return EnrollResult.success;
 }

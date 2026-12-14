@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
 import androidx.lifecycle.lifecycleScope
@@ -64,6 +65,7 @@ class MainActivity : FlutterActivity() {
 
                 "openAccessibilitySettings" -> {
                     openAccessibilitySettings();
+                    result.success(null)
                 }
 
                 "blockSite" -> {
@@ -90,6 +92,31 @@ class MainActivity : FlutterActivity() {
                 "clearAuthInfo" -> {
                     clearAuthInfo(result)
                 }
+            }
+        }
+
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "com.gida.app/external_links",
+        ).setMethodCallHandler { call, result ->
+            if (call.method != "openUrl") {
+                result.notImplemented()
+                return@setMethodCallHandler
+            }
+            val value = call.argument<String>("url")
+            val uri = value?.let { Uri.parse(it) }
+            if (uri == null ||
+                uri.scheme !in setOf("https", "http") ||
+                uri.host.isNullOrBlank()
+            ) {
+                result.error("INVALID_URL", "A valid web address is required.", null)
+                return@setMethodCallHandler
+            }
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, uri))
+                result.success(null)
+            } catch (_: Exception) {
+                result.error("URL_OPEN_FAILED", "Unable to open this link.", null)
             }
         }
 
