@@ -10,14 +10,12 @@ import '../widgets/gida_widgets.dart';
 class UsageScreen extends StatefulWidget {
   const UsageScreen({
     required this.runtime,
-    required this.onOpenProfile,
     required this.onOpenPermissions,
     required this.onRefresh,
     super.key,
   });
 
   final GidaRuntime runtime;
-  final VoidCallback onOpenProfile;
   final VoidCallback onOpenPermissions;
   final Future<void> Function() onRefresh;
 
@@ -35,9 +33,16 @@ class _UsageScreenState extends State<UsageScreen> {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
-          child: GidaPageHeader(
-            title: strings.appUsage,
-            onProfile: widget.onOpenProfile,
+          child: Row(
+            children: [
+              const BackButton(),
+              Expanded(
+                child: Text(
+                  strings.appUsage,
+                  style: Theme.of(context).textTheme.headlineLarge,
+                ),
+              ),
+            ],
           ),
         ),
         Expanded(

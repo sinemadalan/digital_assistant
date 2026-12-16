@@ -3,22 +3,27 @@ import 'package:flutter/services.dart';
 
 import '../app/gida_runtime.dart';
 import '../app/gida_theme.dart';
+import '../widgets/gida_onboarding_background.dart';
 import '../widgets/gida_widgets.dart';
 import 'home_screen.dart';
 import 'pairing_screen.dart';
 import 'permissions_screen.dart';
-import 'profile_sheet.dart';
+import 'settings_screen.dart';
 import 'usage_screen.dart';
 import 'welcome_screen.dart';
 
 class GidaShell extends StatefulWidget {
   const GidaShell({
     required this.runtime,
+    required this.onBrightnessChanged,
     required this.onLocaleChanged,
+    this.brightness,
     super.key,
   });
 
   final GidaRuntime runtime;
+  final Brightness? brightness;
+  final ValueChanged<Brightness> onBrightnessChanged;
   final ValueChanged<Locale> onLocaleChanged;
 
   @override
@@ -26,37 +31,40 @@ class GidaShell extends StatefulWidget {
 }
 
 class _GidaShellState extends State<GidaShell> {
-  Brightness? _selectedOnboardingBrightness;
+  static const _usagePageKey = ValueKey('gida-usage');
+  final _dashboardNavigator = GlobalKey<NavigatorState>();
   bool _showWelcome = true;
   bool _showPermissions = false;
+  bool _showUsage = false;
+  bool _revokingAccess = false;
   int _selectedTab = 0;
 
-  Future<void> _openProfile() async {
-    if (!widget.runtime.isPaired) return;
-    final revoked = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: Colors.transparent,
-      barrierColor: const Color(0x66000000),
-      builder: (sheetContext) => ProfileSheet(
-        runtime: widget.runtime,
-        onRevoke: () async {
-          await widget.runtime.revokeAccess();
-          if (sheetContext.mounted) {
-            Navigator.of(sheetContext).pop(true);
+  Future<void> _revokeAccess() async {
+    if (_revokingAccess || !widget.runtime.isPaired) return;
+    setState(() => _revokingAccess = true);
+    var revoked = false;
+    try {
+      await widget.runtime.revokeAccess();
+      revoked = true;
+    } finally {
+      if (mounted) {
+        setState(() {
+          _revokingAccess = false;
+          if (revoked) {
+            _showWelcome = true;
+            _showPermissions = false;
+            _showUsage = false;
+            _selectedTab = 0;
           }
-        },
-      ),
-    );
-    if (revoked == true && mounted) {
-      setState(() {
-        _showWelcome = true;
-        _showPermissions = false;
-        _selectedTab = 0;
-      });
+        });
+      }
     }
   }
+
+  void _openPermissions() => setState(() {
+    _showUsage = false;
+    _showPermissions = true;
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -67,10 +75,9 @@ class _GidaShellState extends State<GidaShell> {
           return const _StartingScreen();
         }
 
+        final brightness =
+            widget.brightness ?? MediaQuery.platformBrightnessOf(context);
         if (!widget.runtime.isPaired) {
-          final brightness =
-              _selectedOnboardingBrightness ??
-              MediaQuery.platformBrightnessOf(context);
           if (widget.runtime.requiresPairing || !_showWelcome) {
             return PairingScreen(
               runtime: widget.runtime,
@@ -81,6 +88,7 @@ class _GidaShellState extends State<GidaShell> {
               onPairingComplete: () {
                 setState(() {
                   _showPermissions = true;
+                  _showUsage = false;
                   _selectedTab = 0;
                 });
               },
@@ -88,8 +96,7 @@ class _GidaShellState extends State<GidaShell> {
           }
           return WelcomeScreen(
             brightness: brightness,
-            onBrightnessChanged: (value) =>
-                setState(() => _selectedOnboardingBrightness = value),
+            onBrightnessChanged: widget.onBrightnessChanged,
             onGetStarted: () => setState(() => _showWelcome = false),
             onLocaleChanged: widget.onLocaleChanged,
           );
@@ -98,7 +105,7 @@ class _GidaShellState extends State<GidaShell> {
         if (_showPermissions) {
           return PermissionsScreen(
             runtime: widget.runtime,
-            brightness: _selectedOnboardingBrightness,
+            brightness: brightness,
             onContinue: () => setState(() {
               _showPermissions = false;
               _selectedTab = 0;
@@ -110,66 +117,149 @@ class _GidaShellState extends State<GidaShell> {
           );
         }
 
-        return AnnotatedRegion<SystemUiOverlayStyle>(
-          value: const SystemUiOverlayStyle(
-            statusBarColor: Colors.transparent,
-            statusBarIconBrightness: Brightness.dark,
-            statusBarBrightness: Brightness.light,
-            systemNavigationBarColor: GidaColors.white,
-            systemNavigationBarIconBrightness: Brightness.dark,
-          ),
-          child: Scaffold(
-            backgroundColor: GidaColors.background,
-            body: SafeArea(
-              bottom: false,
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 430),
-                  child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 240),
-                    reverseDuration: const Duration(milliseconds: 160),
-                    switchInCurve: Curves.easeOutCubic,
-                    switchOutCurve: Curves.easeInCubic,
-                    transitionBuilder: (child, animation) => FadeTransition(
-                      opacity: animation,
-                      child: SlideTransition(
-                        position: Tween<Offset>(
-                          begin: const Offset(0, 0.025),
-                          end: Offset.zero,
-                        ).animate(animation),
-                        child: child,
+        return NavigatorPopHandler<void>(
+          onPopWithResult: (_) => _dashboardNavigator.currentState?.pop(),
+          child: Navigator(
+            key: _dashboardNavigator,
+            pages: [
+              MaterialPage<void>(
+                key: const ValueKey('gida-dashboard'),
+                child: _buildDashboard(brightness),
+              ),
+              if (_showUsage)
+                MaterialPage<void>(
+                  key: _usagePageKey,
+                  child: AnnotatedRegion<SystemUiOverlayStyle>(
+                    value: const SystemUiOverlayStyle(
+                      statusBarColor: Colors.transparent,
+                      statusBarIconBrightness: Brightness.dark,
+                      statusBarBrightness: Brightness.light,
+                      systemNavigationBarColor: GidaColors.background,
+                      systemNavigationBarIconBrightness: Brightness.dark,
+                    ),
+                    child: Scaffold(
+                      backgroundColor: GidaColors.background,
+                      body: SafeArea(
+                        child: Center(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 430),
+                            child: UsageScreen(
+                              runtime: widget.runtime,
+                              onOpenPermissions: _openPermissions,
+                              onRefresh: widget.runtime.refreshUsage,
+                            ),
+                          ),
+                        ),
                       ),
                     ),
-                    child: _selectedTab == 0
-                        ? HomeScreen(
-                            key: const ValueKey('home'),
-                            runtime: widget.runtime,
-                            onOpenProfile: _openProfile,
-                            onOpenUsage: () => setState(() => _selectedTab = 1),
-                            onOpenPermissions: () =>
-                                setState(() => _showPermissions = true),
-                          )
-                        : UsageScreen(
-                            key: const ValueKey('usage'),
-                            runtime: widget.runtime,
-                            onOpenProfile: _openProfile,
-                            onOpenPermissions: () =>
-                                setState(() => _showPermissions = true),
-                            onRefresh: widget.runtime.refreshUsage,
-                          ),
                   ),
                 ),
-              ),
-            ),
-            bottomNavigationBar: GidaBottomNavigationBar(
-              selectedIndex: _selectedTab,
-              onSelected: (index) => setState(() => _selectedTab = index),
-            ),
+            ],
+            onDidRemovePage: (page) {
+              if (page.key == _usagePageKey && _showUsage) {
+                setState(() => _showUsage = false);
+              }
+            },
           ),
         );
       },
     );
   }
+
+  Widget _buildDashboard(Brightness brightness) {
+    final isDark = brightness == Brightness.dark;
+    final iconBrightness = isDark ? Brightness.light : Brightness.dark;
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: iconBrightness,
+        statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
+        systemNavigationBarColor: isDark ? gidaOnboardingNavy : Colors.white,
+        systemNavigationBarIconBrightness: iconBrightness,
+      ),
+      child: Scaffold(
+        backgroundColor: isDark ? gidaOnboardingNavy : const Color(0xFFF3F6FA),
+        body: CustomPaint(
+          painter: GidaOnboardingBackground(isDark: isDark),
+          child: SafeArea(
+            bottom: false,
+            child: Column(
+              children: [
+                _DashboardHeader(isDark: isDark),
+                Expanded(
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 240),
+                    reverseDuration: const Duration(milliseconds: 160),
+                    switchInCurve: Curves.easeOutCubic,
+                    switchOutCurve: Curves.easeInCubic,
+                    child: _selectedTab == 0
+                        ? HomeScreen(
+                            key: const ValueKey('home'),
+                            runtime: widget.runtime,
+                            isDark: isDark,
+                            onOpenUsage: () =>
+                                setState(() => _showUsage = true),
+                            onOpenPermissions: _openPermissions,
+                          )
+                        : SettingsScreen(
+                            key: const ValueKey('settings'),
+                            deviceName: widget.runtime.deviceName,
+                            brightness: brightness,
+                            onBrightnessChanged: widget.onBrightnessChanged,
+                            onLocaleChanged: widget.onLocaleChanged,
+                            onRevoke: _revokingAccess ? null : _revokeAccess,
+                          ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        bottomNavigationBar: GidaBottomNavigationBar(
+          isDark: isDark,
+          selectedIndex: _selectedTab,
+          onSelected: (index) => setState(() => _selectedTab = index),
+        ),
+      ),
+    );
+  }
+}
+
+class _DashboardHeader extends StatelessWidget {
+  const _DashboardHeader({required this.isDark});
+
+  final bool isDark;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: isDark
+        ? const BoxDecoration()
+        : const BoxDecoration(
+            color: Color(0xD9FFFFFF),
+            border: Border(bottom: BorderSide(color: Color(0xFFD5DCE5))),
+          ),
+    child: Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 430),
+        child: SizedBox(
+          height: isDark ? 60 : 66,
+          width: double.infinity,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: GidaLogo(
+                width: 100,
+                horizontal: true,
+                onDarkBackground: isDark,
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 class _StartingScreen extends StatelessWidget {

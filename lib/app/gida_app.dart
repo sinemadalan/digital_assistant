@@ -18,10 +18,12 @@ class GidaApp extends StatefulWidget {
 class _GidaAppState extends State<GidaApp> {
   static const _storage = FlutterSecureStorage();
   static const _localeKey = 'gida_ui_locale';
+  static const _brightnessKey = 'gida_ui_brightness';
 
   late final GidaRuntime _runtime;
   Locale? _locale;
-  Future<void> _localeWrite = Future<void>.value();
+  Brightness? _brightness;
+  Future<void> _preferenceWrite = Future<void>.value();
 
   @override
   void initState() {
@@ -29,6 +31,7 @@ class _GidaAppState extends State<GidaApp> {
     _runtime = GidaRuntime();
     unawaited(_runtime.initialize());
     unawaited(_restoreLocale());
+    unawaited(_restoreBrightness());
   }
 
   Future<void> _restoreLocale() async {
@@ -48,11 +51,35 @@ class _GidaAppState extends State<GidaApp> {
 
   void _selectLocale(Locale locale) {
     setState(() => _locale = locale);
-    _localeWrite = _localeWrite.then((_) async {
+    _savePreference(_localeKey, locale.languageCode);
+  }
+
+  Future<void> _restoreBrightness() async {
+    try {
+      final preference = await _storage.read(key: _brightnessKey);
+      if (!mounted || _brightness != null) return;
+      final brightness = switch (preference) {
+        'light' => Brightness.light,
+        'dark' => Brightness.dark,
+        _ => null,
+      };
+      if (brightness != null) setState(() => _brightness = brightness);
+    } catch (_) {
+      // Follow the system appearance when the preference is unavailable.
+    }
+  }
+
+  void _selectBrightness(Brightness brightness) {
+    setState(() => _brightness = brightness);
+    _savePreference(_brightnessKey, brightness.name);
+  }
+
+  void _savePreference(String key, String value) {
+    _preferenceWrite = _preferenceWrite.then((_) async {
       try {
-        await _storage.write(key: _localeKey, value: locale.languageCode);
+        await _storage.write(key: key, value: value);
       } catch (_) {
-        // The locale stays active for this session if storage is unavailable.
+        // The preference stays active for this session if storage is unavailable.
       }
     });
   }
@@ -71,6 +98,11 @@ class _GidaAppState extends State<GidaApp> {
     locale: _locale,
     localizationsDelegates: GidaLocalizations.localizationsDelegates,
     supportedLocales: GidaLocalizations.supportedLocales,
-    home: GidaShell(runtime: _runtime, onLocaleChanged: _selectLocale),
+    home: GidaShell(
+      runtime: _runtime,
+      brightness: _brightness,
+      onBrightnessChanged: _selectBrightness,
+      onLocaleChanged: _selectLocale,
+    ),
   );
 }

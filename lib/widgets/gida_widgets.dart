@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../app/gida_strings.dart';
 import '../app/gida_theme.dart';
 import '../l10n/generated/gida_localizations.dart';
+import 'gida_onboarding_background.dart';
 
 class GidaSurfaceCard extends StatelessWidget {
   const GidaSurfaceCard({
@@ -64,13 +65,13 @@ class GidaPrimaryButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SizedBox(
     width: double.infinity,
-    height: height,
     child: FilledButton(
       onPressed: busy ? null : onPressed,
       style: FilledButton.styleFrom(
         backgroundColor: GidaColors.primary,
         foregroundColor: GidaColors.white,
         disabledBackgroundColor: GidaColors.primary.withValues(alpha: 0.6),
+        minimumSize: Size(0, height),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         textStyle: Theme.of(context).textTheme.labelLarge,
       ),
@@ -86,7 +87,7 @@ class GidaPrimaryButton extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Text(label),
+                Flexible(child: Text(label, textAlign: TextAlign.center)),
                 if (icon != null) ...[
                   const SizedBox(width: 8),
                   Icon(icon, size: 18),
@@ -195,82 +196,55 @@ class GidaSectionHeading extends StatelessWidget {
   );
 }
 
-class GidaPageHeader extends StatelessWidget {
-  const GidaPageHeader({
-    required this.title,
-    required this.onProfile,
-    super.key,
-  });
-
-  final String title;
-  final VoidCallback onProfile;
-
-  @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      Expanded(
-        child: Text(title, style: Theme.of(context).textTheme.headlineLarge),
-      ),
-      Material(
-        color: GidaColors.white,
-        shape: const CircleBorder(),
-        child: InkWell(
-          onTap: onProfile,
-          customBorder: const CircleBorder(),
-          child: const SizedBox(
-            width: 40,
-            height: 40,
-            child: Icon(
-              Icons.account_circle,
-              size: 23,
-              color: GidaColors.primary,
-            ),
-          ),
-        ),
-      ),
-    ],
-  );
-}
-
 class GidaBottomNavigationBar extends StatelessWidget {
   const GidaBottomNavigationBar({
+    required this.isDark,
     required this.selectedIndex,
     required this.onSelected,
     super.key,
   });
 
+  final bool isDark;
   final int selectedIndex;
   final ValueChanged<int> onSelected;
 
   @override
   Widget build(BuildContext context) {
     final strings = GidaLocalizations.of(context);
-    return Container(
-      decoration: const BoxDecoration(
-        color: GidaColors.white,
-        border: Border(top: BorderSide(color: Color(0x33DEC0B6))),
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border(
+          top: BorderSide(
+            color: isDark ? const Color(0x756687AC) : const Color(0xFFD5DCE5),
+          ),
+        ),
       ),
-      child: SafeArea(
-        top: false,
-        child: SizedBox(
-          height: 58,
-          child: Row(
-            children: [
-              _NavigationItem(
-                icon: Icons.home_outlined,
-                selectedIcon: Icons.home,
-                label: strings.home,
-                selected: selectedIndex == 0,
-                onTap: () => onSelected(0),
-              ),
-              _NavigationItem(
-                icon: Icons.bar_chart_outlined,
-                selectedIcon: Icons.bar_chart,
-                label: strings.usage,
-                selected: selectedIndex == 1,
-                onTap: () => onSelected(1),
-              ),
-            ],
+      child: Padding(
+        padding: const EdgeInsets.only(top: 1),
+        child: Material(
+          color: isDark ? gidaOnboardingNavy : Colors.white,
+          child: SafeArea(
+            top: false,
+            child: Row(
+              children: [
+                _NavigationItem(
+                  icon: Icons.home_outlined,
+                  selectedIcon: Icons.home,
+                  label: strings.home,
+                  isDark: isDark,
+                  selected: selectedIndex == 0,
+                  onTap: () => onSelected(0),
+                ),
+                _NavigationItem(
+                  icon: Icons.settings_outlined,
+                  selectedIcon: Icons.settings,
+                  label: strings.settings,
+                  isDark: isDark,
+                  selected: selectedIndex == 1,
+                  onTap: () => onSelected(1),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -283,6 +257,7 @@ class _NavigationItem extends StatelessWidget {
     required this.icon,
     required this.selectedIcon,
     required this.label,
+    required this.isDark,
     required this.selected,
     required this.onTap,
   });
@@ -290,31 +265,64 @@ class _NavigationItem extends StatelessWidget {
   final IconData icon;
   final IconData selectedIcon;
   final String label;
+  final bool isDark;
   final bool selected;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final color = selected ? GidaColors.primary : GidaColors.onSurfaceVariant;
+    final color = selected
+        ? (isDark ? gidaOnboardingTeal : gidaOnboardingNavy)
+        : (isDark ? const Color(0xFFA3B4CE) : const Color(0xFF63748F));
+
     return Expanded(
-      child: InkWell(
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          curve: Curves.easeOutCubic,
-          color: GidaColors.white,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
+      child: Semantics(
+        selected: selected,
+        button: true,
+        child: InkWell(
+          onTap: onTap,
+          child: Stack(
+            alignment: Alignment.topCenter,
             children: [
-              Icon(selected ? selectedIcon : icon, color: color, size: 21),
-              const SizedBox(height: 2),
-              Text(
-                label,
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: color,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(6, 9, 6, 8),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      selected ? selectedIcon : icon,
+                      color: color,
+                      size: 23,
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      label,
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: color,
+                        fontWeight: selected
+                            ? FontWeight.w700
+                            : FontWeight.w500,
+                      ),
+                    ),
+                  ],
                 ),
               ),
+              if (isDark && selected)
+                Positioned(
+                  top: 0,
+                  child: Container(
+                    width: 64,
+                    height: 2,
+                    decoration: BoxDecoration(
+                      color: gidaOnboardingTeal,
+                      borderRadius: BorderRadius.circular(2),
+                      boxShadow: const [
+                        BoxShadow(color: Color(0x6506BFB3), blurRadius: 10),
+                      ],
+                    ),
+                  ),
+                ),
             ],
           ),
         ),

@@ -24,9 +24,17 @@ void main() {
     final runtime = _ReadyRuntime();
     addTearDown(runtime.dispose);
 
+    Brightness? brightness;
     await tester.pumpWidget(
       _localizedApp(
-        home: GidaShell(runtime: runtime, onLocaleChanged: (_) {}),
+        home: StatefulBuilder(
+          builder: (context, setState) => GidaShell(
+            runtime: runtime,
+            brightness: brightness,
+            onBrightnessChanged: (value) => setState(() => brightness = value),
+            onLocaleChanged: (_) {},
+          ),
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -223,12 +231,16 @@ void main() {
       final runtime = _ReadyRuntime();
       addTearDown(runtime.dispose);
       var locale = const Locale('en');
+      Brightness? brightness;
       await tester.pumpWidget(
         StatefulBuilder(
           builder: (context, setState) => _localizedApp(
             locale: locale,
             home: GidaShell(
               runtime: runtime,
+              brightness: brightness,
+              onBrightnessChanged: (value) =>
+                  setState(() => brightness = value),
               onLocaleChanged: (value) => setState(() => locale = value),
             ),
           ),
@@ -270,52 +282,72 @@ void main() {
       await tester.tap(find.text('Atla'));
       await tester.pumpAndSettle();
       expect(find.text('Etkinlik'), findsOneWidget);
+      expect(
+        tester.widget<GidaLogo>(find.byType(GidaLogo)).onDarkBackground,
+        isTrue,
+      );
+      expect(find.text('Kullanım'), findsNothing);
 
-      await tester.tap(find.text('Kullanım'));
+      await tester.tap(find.text('Ayarlar'));
+      await tester.pumpAndSettle();
+      expect(find.text('Ayarlar'), findsNWidgets(2));
+      await tester.tap(find.text('Ana ekran'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Uygulama kullanımı ve sınırlar'));
       await tester.pumpAndSettle();
       expect(find.text('Uygulama kullanımı'), findsOneWidget);
-      await tester.tap(find.byIcon(Icons.account_circle));
-      await tester.pumpAndSettle();
-      expect(find.text('Profil'), findsOneWidget);
+      expect(find.byType(GidaBottomNavigationBar), findsNothing);
+      expect(find.byType(BackButton), findsOneWidget);
+      expect(find.byIcon(Icons.account_circle), findsNothing);
       expect(find.text('EN'), findsNothing);
     },
   );
 
-  testWidgets('the app restores an explicitly chosen language after restart', (
-    tester,
-  ) async {
-    FlutterSecureStorage.setMockInitialValues({});
-    final dispatcher = tester.binding.platformDispatcher;
-    dispatcher.localesTestValue = const [Locale('en')];
-    addTearDown(dispatcher.clearLocalesTestValue);
-    final messenger = tester.binding.defaultBinaryMessenger;
-    for (final channel in [
-      MethodChannel('com.your.package/accessibility_commands'),
-      MethodChannel('com.your.package/auth_status'),
-      MethodChannel('com.gida.app/accessibility_events'),
-      MethodChannel('com.gida.app/accessibility_control'),
-      MethodChannel('com.gida.app/screen_time'),
-      MethodChannel('com.gida.app/usage_limits'),
-    ]) {
-      messenger.setMockMethodCallHandler(channel, (call) async {
-        if (call.method == 'isReauthenticationRequired') return false;
-        return null;
-      });
-      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-    }
+  testWidgets(
+    'the app restores explicitly chosen language and theme after restart',
+    (tester) async {
+      FlutterSecureStorage.setMockInitialValues({});
+      final dispatcher = tester.binding.platformDispatcher;
+      dispatcher.localesTestValue = const [Locale('en')];
+      dispatcher.platformBrightnessTestValue = Brightness.light;
+      addTearDown(dispatcher.clearLocalesTestValue);
+      addTearDown(dispatcher.clearPlatformBrightnessTestValue);
+      final messenger = tester.binding.defaultBinaryMessenger;
+      for (final channel in [
+        MethodChannel('com.your.package/accessibility_commands'),
+        MethodChannel('com.your.package/auth_status'),
+        MethodChannel('com.gida.app/accessibility_events'),
+        MethodChannel('com.gida.app/accessibility_control'),
+        MethodChannel('com.gida.app/screen_time'),
+        MethodChannel('com.gida.app/usage_limits'),
+      ]) {
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'isReauthenticationRequired') return false;
+          return null;
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      }
 
-    await tester.pumpWidget(const GidaApp());
-    await tester.pumpAndSettle();
-    expect(find.text('Welcome to GiDA'), findsOneWidget);
-    await tester.tap(find.text('TR'));
-    await tester.pumpAndSettle();
-    expect(find.text('GiDA’ya hoş geldin'), findsOneWidget);
+      await tester.pumpWidget(const GidaApp());
+      await tester.pumpAndSettle();
+      expect(find.text('Welcome to GiDA'), findsOneWidget);
+      await tester.tap(find.text('TR'));
+      await tester.pumpAndSettle();
+      expect(find.text('GiDA’ya hoş geldin'), findsOneWidget);
+      await tester.tap(find.byTooltip('Koyu tema'));
+      await tester.pumpAndSettle();
 
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pumpWidget(const GidaApp());
-    await tester.pumpAndSettle();
-    expect(find.text('GiDA’ya hoş geldin'), findsOneWidget);
-  });
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(const GidaApp());
+      await tester.pumpAndSettle();
+      expect(find.text('GiDA’ya hoş geldin'), findsOneWidget);
+      expect(
+        tester.widget<GidaLogo>(find.byType(GidaLogo)).onDarkBackground,
+        isTrue,
+      );
+    },
+  );
 }
 
 MaterialApp _localizedApp({
