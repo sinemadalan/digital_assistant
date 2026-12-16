@@ -4,9 +4,13 @@ const gidaOnboardingNavy = Color(0xFF0E203E);
 const gidaOnboardingTeal = Color(0xFF06BFB3);
 
 class GidaOnboardingBackground extends CustomPainter {
-  const GidaOnboardingBackground({required this.isDark});
+  const GidaOnboardingBackground({
+    required this.isDark,
+    this.compactShield = false,
+  });
 
   final bool isDark;
+  final bool compactShield;
 
   static const _bounds = Rect.fromLTWH(0, 0, 390, 844);
 
@@ -113,6 +117,12 @@ class GidaOnboardingBackground extends CustomPainter {
       ..cubicTo(111, 131, 151, 113, 184, 87)
       ..close();
 
+    if (compactShield) {
+      canvas.translate(195, 64);
+      canvas.scale(0.55, 0.57);
+      canvas.translate(-195, 0);
+    }
+
     canvas.drawPath(
       shield,
       paint
@@ -133,7 +143,10 @@ class GidaOnboardingBackground extends CustomPainter {
         stops: [0, 0.59, 0.72],
       ).createShader(_bounds);
 
-    for (final scale in [1.7, 1.46, 1.23, 1.0]) {
+    final shieldScales = compactShield
+        ? const [1.85, 1.56, 1.28, 1.0]
+        : const [1.7, 1.46, 1.23, 1.0];
+    for (final scale in shieldScales) {
       canvas.save();
       canvas.translate(195, 271);
       canvas.scale(scale);
@@ -146,5 +159,6 @@ class GidaOnboardingBackground extends CustomPainter {
 
   @override
   bool shouldRepaint(GidaOnboardingBackground oldDelegate) =>
-      oldDelegate.isDark != isDark;
+      oldDelegate.isDark != isDark ||
+      oldDelegate.compactShield != compactShield;
 }

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../app/gida_runtime.dart';
 import '../app/gida_theme.dart';
+import '../l10n/generated/gida_localizations.dart';
 import '../widgets/gida_onboarding_background.dart';
 import '../widgets/gida_widgets.dart';
 import 'home_screen.dart';
@@ -181,12 +182,22 @@ class _GidaShellState extends State<GidaShell> {
       child: Scaffold(
         backgroundColor: isDark ? gidaOnboardingNavy : const Color(0xFFF3F6FA),
         body: CustomPaint(
-          painter: GidaOnboardingBackground(isDark: isDark),
+          painter: GidaOnboardingBackground(
+            isDark: isDark,
+            compactShield: _selectedTab == 0,
+          ),
           child: SafeArea(
             bottom: false,
             child: Column(
               children: [
-                _DashboardHeader(isDark: isDark),
+                _DashboardHeader(
+                  isDark: isDark,
+                  onOpenNotifications: _selectedTab == 0
+                      ? _openPermissions
+                      : null,
+                  notificationsNeedPermission:
+                      !widget.runtime.notificationAllowed,
+                ),
                 Expanded(
                   child: AnimatedSwitcher(
                     duration: const Duration(milliseconds: 240),
@@ -227,17 +238,33 @@ class _GidaShellState extends State<GidaShell> {
 }
 
 class _DashboardHeader extends StatelessWidget {
-  const _DashboardHeader({required this.isDark});
+  const _DashboardHeader({
+    required this.isDark,
+    required this.onOpenNotifications,
+    required this.notificationsNeedPermission,
+  });
 
   final bool isDark;
+  final VoidCallback? onOpenNotifications;
+  final bool notificationsNeedPermission;
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
-    decoration: isDark
+    decoration: isDark && onOpenNotifications == null
         ? const BoxDecoration()
-        : const BoxDecoration(
-            color: Color(0xD9FFFFFF),
-            border: Border(bottom: BorderSide(color: Color(0xFFD5DCE5))),
+        : BoxDecoration(
+            color: isDark
+                ? null
+                : onOpenNotifications == null
+                ? const Color(0xD9FFFFFF)
+                : const Color(0xECFFFFFF),
+            border: Border(
+              bottom: BorderSide(
+                color: isDark
+                    ? const Color(0x406687AC)
+                    : const Color(0xFFD5DCE5),
+              ),
+            ),
           ),
     child: Center(
       child: ConstrainedBox(
@@ -247,13 +274,29 @@ class _DashboardHeader extends StatelessWidget {
           width: double.infinity,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: GidaLogo(
-                width: 100,
-                horizontal: true,
-                onDarkBackground: isDark,
-              ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                GidaLogo(
+                  width: 100,
+                  horizontal: true,
+                  onDarkBackground: isDark,
+                ),
+                if (onOpenNotifications != null)
+                  IconButton(
+                    tooltip: GidaLocalizations.of(context).notificationSettings,
+                    onPressed: onOpenNotifications,
+                    color: isDark ? Colors.white : gidaOnboardingNavy,
+                    icon: Badge(
+                      isLabelVisible: isDark && notificationsNeedPermission,
+                      backgroundColor: const Color(0xFF34B9EA),
+                      child: const Icon(
+                        Icons.notifications_none_rounded,
+                        size: 25,
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
         ),

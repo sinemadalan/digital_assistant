@@ -233,6 +233,7 @@ class GidaBottomNavigationBar extends StatelessWidget {
                   label: strings.home,
                   isDark: isDark,
                   selected: selectedIndex == 0,
+                  highlight: !isDark && selectedIndex == 0,
                   onTap: () => onSelected(0),
                 ),
                 _NavigationItem(
@@ -260,6 +261,7 @@ class _NavigationItem extends StatelessWidget {
     required this.isDark,
     required this.selected,
     required this.onTap,
+    this.highlight = false,
   });
 
   final IconData icon;
@@ -267,6 +269,7 @@ class _NavigationItem extends StatelessWidget {
   final String label;
   final bool isDark;
   final bool selected;
+  final bool highlight;
   final VoidCallback onTap;
 
   @override
@@ -284,6 +287,18 @@ class _NavigationItem extends StatelessWidget {
           child: Stack(
             alignment: Alignment.topCenter,
             children: [
+              if (highlight)
+                Positioned.fill(
+                  child: Padding(
+                    padding: const EdgeInsetsDirectional.fromSTEB(17, 3, 7, 3),
+                    child: Ink(
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFDDF4F5),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                  ),
+                ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(6, 9, 6, 8),
                 child: Column(

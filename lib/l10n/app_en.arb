@@ -59,13 +59,25 @@
   "profileConnections": "Profile & Connections",
   "activity": "Activity",
   "helpfulResources": "Helpful resources",
-  "externalGuides": "External guides",
+  "viewAll": "View all",
+  "notificationSettings": "Notification settings",
+  "wellnessCategory": "WELLNESS",
+  "safetyCategory": "SAFETY",
+  "supportCategory": "24/7 SUPPORT",
+  "limitedApps": "Limited apps",
+  "limitedUsageLabel": "{used} of {limit} daily limit",
+  "@limitedUsageLabel": {
+    "placeholders": {
+      "used": {"type": "String"},
+      "limit": {"type": "String"}
+    }
+  },
   "appUsageAndLimits": "App usage & limits",
   "turnOnUsageToView": "Turn on Usage Access to view screen time",
   "healthyScreenHabits": "Healthy screen habits",
-  "healthyScreenHabitsDescription": "Simple tips for better sleep and focus • Common Sense",
+  "healthyScreenHabitsDescription": "Tips for better sleep and focus • Common Sense",
   "handlingOnlineDrama": "Handling online drama",
-  "handlingOnlineDramaDescription": "What to do if someone bothers you • StopBullying.gov",
+  "handlingOnlineDramaDescription": "What to do about bullying • StopBullying.gov",
   "someoneToTalkTo": "Need someone to talk to?",
   "someoneToTalkToDescription": "Private 24/7 text support • Crisis Text Line",
   "appUsage": "App Usage",

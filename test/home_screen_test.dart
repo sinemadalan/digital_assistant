@@ -1,5 +1,6 @@
 import 'package:accessibility_service/app/gida_runtime.dart';
 import 'package:accessibility_service/app/gida_theme.dart';
+import 'package:accessibility_service/legacy/services/screen_time_service.dart';
 import 'package:accessibility_service/l10n/generated/gida_localizations.dart';
 import 'package:accessibility_service/screens/gida_shell.dart';
 import 'package:accessibility_service/screens/permissions_screen.dart';
@@ -26,6 +27,7 @@ void main() {
     );
     expect(find.text('Protection is active'), findsOneWidget);
     expect(find.text('5h 4m today'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
     expect(find.text('Usage'), findsNothing);
 
     final activity = find.text('App usage & limits');
@@ -44,6 +46,69 @@ void main() {
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
     expect(activity, findsOneWidget);
+  });
+
+  testWidgets('Home measures progress only against apps with daily limits', (
+    tester,
+  ) async {
+    final runtime = _PairedRuntime()
+      ..todayUsage = const [
+        AppScreenTime(
+          packageName: 'example.limited',
+          appName: 'Limited',
+          duration: Duration(minutes: 35),
+        ),
+        AppScreenTime(
+          packageName: 'example.unlimited',
+          appName: 'Unlimited',
+          duration: Duration(minutes: 90),
+        ),
+      ]
+      ..dailyLimits = const [
+        AppUsageLimit(
+          packageName: 'example.limited',
+          appName: 'Limited',
+          dailyLimit: Duration(hours: 1),
+        ),
+      ];
+    addTearDown(runtime.dispose);
+
+    await tester.pumpWidget(_app(runtime));
+    await tester.pumpAndSettle();
+
+    expect(find.text('2h 5m'), findsOneWidget);
+    expect(find.text('35m of 1h 0m daily limit'), findsOneWidget);
+    final progress = tester.widget<LinearProgressIndicator>(
+      find.byType(LinearProgressIndicator),
+    );
+    expect(progress.value, closeTo(35 / 60, 0.001));
+  });
+
+  testWidgets('Home opens notification permissions and the resource list', (
+    tester,
+  ) async {
+    final runtime = _PairedRuntime();
+    addTearDown(runtime.dispose);
+    await tester.pumpWidget(_app(runtime));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Notification settings'));
+    await tester.pumpAndSettle();
+    expect(find.byType(PermissionsScreen), findsOneWidget);
+    await tester.tap(find.text('Skip'));
+    await tester.pumpAndSettle();
+
+    final viewAll = find.text('View all');
+    await tester.ensureVisible(viewAll);
+    await tester.pumpAndSettle();
+    await tester.tap(viewAll);
+    await tester.pumpAndSettle();
+    final sheet = find.byType(BottomSheet);
+    expect(sheet, findsOneWidget);
+    expect(
+      find.descendant(of: sheet, matching: find.text('WELLNESS')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('permissions are still reachable from the separate usage route', (
@@ -136,5 +201,20 @@ class _PairedRuntime extends GidaRuntime {
   bool get hasRequiredPermissions => usageAccessEnabled;
 
   @override
-  Duration get todayTotal => const Duration(hours: 5, minutes: 4);
+  List<AppScreenTime>? todayUsage = const [
+    AppScreenTime(
+      packageName: 'example.default',
+      appName: 'Example',
+      duration: Duration(hours: 5, minutes: 4),
+    ),
+  ];
+
+  @override
+  List<AppUsageLimit>? dailyLimits;
+
+  @override
+  Duration get todayTotal => (todayUsage ?? const <AppScreenTime>[]).fold(
+    Duration.zero,
+    (sum, app) => sum + app.duration,
+  );
 }
