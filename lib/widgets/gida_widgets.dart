@@ -324,12 +324,19 @@ class _NavigationItem extends StatelessWidget {
 }
 
 class GidaLogo extends StatelessWidget {
-  const GidaLogo({super.key, this.width = 48, this.onDarkBackground = false});
+  const GidaLogo({
+    super.key,
+    this.width = 48,
+    this.onDarkBackground = false,
+    this.horizontal = false,
+  });
 
   static const aspectRatio = 435 / 578;
+  static const _asset = 'assets/images/gida_logo.png';
 
   final double width;
   final bool onDarkBackground;
+  final bool horizontal;
 
   // The source has a white matte. Both brand colors have a low red channel,
   // so the alpha row subtracts red from source alpha to remove the matte.
@@ -384,12 +391,51 @@ class GidaLogo extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ColorFiltered(
     colorFilter: onDarkBackground ? _darkFilter : _lightFilter,
-    child: Image.asset(
-      'assets/images/gida_logo.png',
-      width: width,
-      height: width / aspectRatio,
-      fit: BoxFit.contain,
-      semanticLabel: GidaStrings.brand,
+    child: horizontal
+        ? Semantics(
+            image: true,
+            label: GidaStrings.brand,
+            child: SizedBox(
+              width: width,
+              child: FittedBox(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _logoPart(const Rect.fromLTRB(73, 28, 364, 382), 1),
+                    const SizedBox(width: 75),
+                    _logoPart(const Rect.fromLTRB(20, 426, 417, 553), 1.6),
+                  ],
+                ),
+              ),
+            ),
+          )
+        : Image.asset(
+            _asset,
+            width: width,
+            height: width / aspectRatio,
+            fit: BoxFit.contain,
+            semanticLabel: GidaStrings.brand,
+          ),
+  );
+
+  // Crop the stacked asset into the symbol and wordmark for the header.
+  Widget _logoPart(Rect source, double scale) => SizedBox(
+    width: source.width * scale,
+    height: source.height * scale,
+    child: Stack(
+      children: [
+        Positioned(
+          left: -source.left * scale,
+          top: -source.top * scale,
+          child: Image.asset(
+            _asset,
+            width: 435 * scale,
+            height: 578 * scale,
+            fit: BoxFit.contain,
+            excludeFromSemantics: true,
+          ),
+        ),
+      ],
     ),
   );
 }

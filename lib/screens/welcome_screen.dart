@@ -4,36 +4,28 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../l10n/generated/gida_localizations.dart';
+import '../widgets/gida_onboarding_background.dart';
 import '../widgets/gida_widgets.dart';
 
-const _navy = Color(0xFF0E203E);
-const _teal = Color(0xFF06BFB3);
-
-class WelcomeScreen extends StatefulWidget {
+class WelcomeScreen extends StatelessWidget {
   const WelcomeScreen({
+    required this.brightness,
+    required this.onBrightnessChanged,
     required this.onGetStarted,
     required this.onLocaleChanged,
     super.key,
   });
 
+  final Brightness brightness;
+  final ValueChanged<Brightness> onBrightnessChanged;
   final VoidCallback onGetStarted;
   final ValueChanged<Locale> onLocaleChanged;
 
   @override
-  State<WelcomeScreen> createState() => _WelcomeScreenState();
-}
-
-class _WelcomeScreenState extends State<WelcomeScreen> {
-  Brightness? _selectedBrightness;
-
-  @override
   Widget build(BuildContext context) {
     final strings = GidaLocalizations.of(context);
-    final brightness =
-        _selectedBrightness ?? MediaQuery.platformBrightnessOf(context);
     final isDark = brightness == Brightness.dark;
-    final background = isDark ? _navy : const Color(0xFFF0F5F8);
-    final foreground = isDark ? Colors.white : _navy;
+    final background = isDark ? gidaOnboardingNavy : const Color(0xFFF0F5F8);
     final textTheme = Theme.of(context).textTheme;
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
@@ -49,7 +41,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
       child: Scaffold(
         backgroundColor: background,
         body: CustomPaint(
-          painter: _WelcomeBackground(isDark: isDark),
+          painter: GidaOnboardingBackground(isDark: isDark),
           child: SafeArea(
             child: Center(
               child: ConstrainedBox(
@@ -62,94 +54,82 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                       height * 0.34 * GidaLogo.aspectRatio,
                     );
 
-                    return SingleChildScrollView(
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(minHeight: height),
-                        child: Padding(
-                          padding: EdgeInsets.fromLTRB(
-                            24,
-                            height * 0.025,
-                            24,
-                            math.max(20, height * 0.085),
+                    return CustomScrollView(
+                      slivers: [
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              24,
+                              height * 0.025,
+                              24,
+                              0,
+                            ),
+                            child: Wrap(
+                              alignment: WrapAlignment.end,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                _ThemeSelector(
+                                  brightness: brightness,
+                                  onChanged: onBrightnessChanged,
+                                ),
+                                _LanguageSelector(
+                                  isDark: isDark,
+                                  onChanged: onLocaleChanged,
+                                ),
+                              ],
+                            ),
                           ),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  Wrap(
-                                    alignment: WrapAlignment.end,
+                        ),
+                        SliverLayoutBuilder(
+                          builder: (context, sliverConstraints) =>
+                              SliverFillRemaining(
+                                hasScrollBody: false,
+                                child: Padding(
+                                  padding: EdgeInsets.fromLTRB(
+                                    24,
+                                    0,
+                                    24,
+                                    math.max(20, height * 0.085),
+                                  ),
+                                  child: Column(
                                     crossAxisAlignment:
-                                        WrapCrossAlignment.center,
-                                    spacing: 8,
-                                    runSpacing: 8,
+                                        CrossAxisAlignment.stretch,
                                     children: [
-                                      _ThemeSelector(
-                                        brightness: brightness,
-                                        onChanged: (value) => setState(
-                                          () => _selectedBrightness = value,
+                                      Expanded(
+                                        child: _WelcomeBranding(
+                                          logoWidth: logoWidth,
+                                          isDark: isDark,
+                                          controlsHeight: sliverConstraints
+                                              .precedingScrollExtent,
                                         ),
                                       ),
-                                      _LanguageSelector(
-                                        isDark: isDark,
-                                        onChanged: widget.onLocaleChanged,
+                                      FilledButton(
+                                        onPressed: onGetStarted,
+                                        style: FilledButton.styleFrom(
+                                          backgroundColor: isDark
+                                              ? gidaOnboardingTeal
+                                              : gidaOnboardingNavy,
+                                          foregroundColor: isDark
+                                              ? gidaOnboardingNavy
+                                              : Colors.white,
+                                          minimumSize: const Size(0, 54),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 20,
+                                            vertical: 14,
+                                          ),
+                                          shape: const StadiumBorder(),
+                                          textStyle: textTheme.titleMedium,
+                                        ),
+                                        child: Text(strings.getStarted),
                                       ),
                                     ],
                                   ),
-                                  SizedBox(height: height * 0.08),
-                                  Center(
-                                    child: GidaLogo(
-                                      width: logoWidth,
-                                      onDarkBackground: isDark,
-                                    ),
-                                  ),
-                                  SizedBox(height: height * 0.115),
-                                  Text(
-                                    strings.welcomeTitle,
-                                    textAlign: TextAlign.center,
-                                    style: textTheme.headlineLarge?.copyWith(
-                                      color: foreground,
-                                      fontSize: 30,
-                                      fontWeight: FontWeight.w800,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 10),
-                                  Text(
-                                    strings.welcomeSubtitle,
-                                    textAlign: TextAlign.center,
-                                    style: textTheme.bodyLarge?.copyWith(
-                                      color: isDark
-                                          ? const Color(0xFFBCCADC)
-                                          : const Color(0xFF495A72),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 24),
-                                ],
-                              ),
-                              FilledButton(
-                                onPressed: widget.onGetStarted,
-                                style: FilledButton.styleFrom(
-                                  backgroundColor: isDark ? _teal : _navy,
-                                  foregroundColor: isDark
-                                      ? _navy
-                                      : Colors.white,
-                                  minimumSize: const Size(0, 54),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 20,
-                                    vertical: 14,
-                                  ),
-                                  shape: const StadiumBorder(),
-                                  textStyle: textTheme.titleMedium,
                                 ),
-                                child: Text(strings.getStarted),
                               ),
-                            ],
-                          ),
                         ),
-                      ),
+                      ],
                     );
                   },
                 ),
@@ -158,6 +138,61 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _WelcomeBranding extends StatelessWidget {
+  const _WelcomeBranding({
+    required this.logoWidth,
+    required this.isDark,
+    required this.controlsHeight,
+  });
+
+  final double logoWidth;
+  final bool isDark;
+  final double controlsHeight;
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = GidaLocalizations.of(context);
+    final textTheme = Theme.of(context).textTheme;
+
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 16),
+        Center(
+          child: GidaLogo(width: logoWidth, onDarkBackground: isDark),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          strings.welcomeTitle,
+          textAlign: TextAlign.center,
+          style: textTheme.headlineLarge?.copyWith(
+            color: isDark ? Colors.white : gidaOnboardingNavy,
+            fontSize: 30,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        const SizedBox(height: 10),
+        Text(
+          strings.welcomeSubtitle,
+          textAlign: TextAlign.center,
+          style: textTheme.bodyLarge?.copyWith(
+            color: isDark ? const Color(0xFFBCCADC) : const Color(0xFF495A72),
+          ),
+        ),
+        const SizedBox(height: 16),
+        // Balance the height of the top controls using only spare space.
+        Flexible(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: controlsHeight),
+            child: const Align(),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -172,7 +207,7 @@ class _ThemeSelector extends StatelessWidget {
   Widget build(BuildContext context) {
     final strings = GidaLocalizations.of(context);
     final isDark = brightness == Brightness.dark;
-    final selectedColor = isDark ? _teal : const Color(0xFF007F78);
+    final selectedColor = isDark ? gidaOnboardingTeal : const Color(0xFF007F78);
     final idleColor = isDark
         ? const Color(0xFFA9C5D1)
         : const Color(0xFF60738F);
@@ -244,7 +279,9 @@ class _LanguageSelector extends StatelessWidget {
       foregroundColor: isDark
           ? const Color(0xFFA9C5D1)
           : const Color(0xFF60738F),
-      selectedForegroundColor: isDark ? _teal : const Color(0xFF007F78),
+      selectedForegroundColor: isDark
+          ? gidaOnboardingTeal
+          : const Color(0xFF007F78),
       side: BorderSide(
         color: isDark ? const Color(0x45B9DCE6) : const Color(0xFFD2DCE6),
         width: 1.2,
@@ -253,150 +290,4 @@ class _LanguageSelector extends StatelessWidget {
       textStyle: Theme.of(context).textTheme.labelLarge,
     ),
   );
-}
-
-class _WelcomeBackground extends CustomPainter {
-  const _WelcomeBackground({required this.isDark});
-
-  final bool isDark;
-
-  static const _bounds = Rect.fromLTWH(0, 0, 390, 844);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.save();
-    canvas.scale(size.width / _bounds.width, size.height / _bounds.height);
-    if (isDark) {
-      _paintDark(canvas);
-    } else {
-      _paintLight(canvas);
-    }
-    canvas.restore();
-  }
-
-  void _paintLight(Canvas canvas) {
-    canvas.drawRect(
-      _bounds,
-      Paint()
-        ..shader = const LinearGradient(
-          begin: Alignment(-0.65, -0.55),
-          end: Alignment.bottomRight,
-          colors: [Colors.white, Color(0xFFEDF3F7)],
-        ).createShader(_bounds),
-    );
-
-    final leftWave = Path()
-      ..moveTo(0, 0)
-      ..lineTo(230, 0)
-      ..cubicTo(205, 104, 116, 53, 72, 111)
-      ..cubicTo(47, 143, 54, 206, 0, 241)
-      ..close();
-    final rightWave = Path()
-      ..moveTo(141, 0)
-      ..lineTo(390, 0)
-      ..lineTo(390, 249)
-      ..cubicTo(330, 219, 347, 131, 288, 111)
-      ..cubicTo(221, 88, 166, 121, 141, 0)
-      ..close();
-    final paint = Paint();
-
-    canvas.drawPath(leftWave, paint..color = const Color(0x1D637A9D));
-    canvas.drawPath(rightWave, paint..color = const Color(0x2506BFB3));
-
-    final innerLeftWave = Path()
-      ..moveTo(0, 0)
-      ..lineTo(213, 0)
-      ..cubicTo(186, 81, 118, 45, 73, 94)
-      ..cubicTo(48, 119, 35, 158, 0, 163)
-      ..close();
-    final innerRightWave = Path()
-      ..moveTo(179, 0)
-      ..lineTo(390, 0)
-      ..lineTo(390, 175)
-      ..cubicTo(327, 169, 328, 106, 273, 85)
-      ..cubicTo(238, 72, 197, 73, 179, 0)
-      ..close();
-
-    canvas.drawPath(innerLeftWave, paint..color = const Color(0x22637A9D));
-    canvas.drawPath(innerRightWave, paint..color = const Color(0x2206BFB3));
-  }
-
-  void _paintDark(Canvas canvas) {
-    final paint = Paint();
-
-    canvas.drawRect(
-      _bounds,
-      paint
-        ..shader = const LinearGradient(
-          begin: Alignment.topRight,
-          end: Alignment.bottomLeft,
-          colors: [Color(0xFF0A3245), _navy, Color(0xFF0C1D38)],
-          stops: [0, 0.52, 1],
-        ).createShader(_bounds),
-    );
-    canvas.drawRect(
-      _bounds,
-      paint
-        ..shader = const RadialGradient(
-          center: Alignment(0.62, -0.64),
-          radius: 0.74,
-          colors: [Color(0x6805A39D), Color(0x0005A39D)],
-        ).createShader(_bounds),
-    );
-    canvas.drawRect(
-      _bounds,
-      paint
-        ..shader = const RadialGradient(
-          center: Alignment(-0.68, 0.01),
-          radius: 0.73,
-          colors: [Color(0x48019695), Color(0x00019695)],
-        ).createShader(_bounds),
-    );
-
-    final shield = Path()
-      ..moveTo(184, 87)
-      ..quadraticBezierTo(195, 79, 206, 87)
-      ..cubicTo(239, 113, 279, 131, 322, 145)
-      ..quadraticBezierTo(332, 148, 333, 161)
-      ..cubicTo(341, 305, 297, 414, 201, 474)
-      ..quadraticBezierTo(195, 478, 189, 474)
-      ..cubicTo(93, 414, 49, 305, 57, 161)
-      ..quadraticBezierTo(58, 148, 68, 145)
-      ..cubicTo(111, 131, 151, 113, 184, 87)
-      ..close();
-
-    canvas.drawPath(
-      shield,
-      paint
-        ..shader = const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Color(0x1374B2BD), Color(0x000E203E)],
-        ).createShader(shield.getBounds()),
-    );
-
-    paint
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.6
-      ..shader = const LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [Color(0x801BC9BF), Color(0x121BC9BF), Color(0x001BC9BF)],
-        stops: [0, 0.59, 0.72],
-      ).createShader(_bounds);
-
-    for (final scale in [1.7, 1.46, 1.23, 1.0]) {
-      canvas.save();
-      canvas.translate(195, 271);
-      canvas.scale(scale);
-      canvas.translate(-195, -271);
-      paint.strokeWidth = 1.6 / scale;
-      canvas.drawPath(shield, paint);
-      canvas.restore();
-    }
-  }
-
-  @override
-  bool shouldRepaint(_WelcomeBackground oldDelegate) =>
-      oldDelegate.isDark != isDark;
 }

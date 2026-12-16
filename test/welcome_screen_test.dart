@@ -5,6 +5,7 @@ import 'package:accessibility_service/l10n/generated/gida_localizations.dart';
 import 'package:accessibility_service/screens/gida_shell.dart';
 import 'package:accessibility_service/screens/pairing_screen.dart';
 import 'package:accessibility_service/screens/welcome_screen.dart';
+import 'package:accessibility_service/widgets/gida_onboarding_background.dart';
 import 'package:accessibility_service/widgets/gida_widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -12,9 +13,11 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('welcome follows the system theme and still opens pairing', (
+  testWidgets('pairing keeps the welcome theme and can return to welcome', (
     tester,
   ) async {
+    await tester.binding.setSurfaceSize(const Size(390, 760));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     final dispatcher = tester.binding.platformDispatcher;
     dispatcher.platformBrightnessTestValue = Brightness.dark;
     addTearDown(dispatcher.clearPlatformBrightnessTestValue);
@@ -39,6 +42,19 @@ void main() {
     expect(tester.widget<IconButton>(light).isSelected, isTrue);
     expect(tester.widget<GidaLogo>(logo).onDarkBackground, isFalse);
 
+    await tester.tap(find.text('Get started'));
+    await tester.pumpAndSettle();
+    expect(find.byType(PairingScreen), findsOneWidget);
+    expect(tester.widget<GidaLogo>(logo).onDarkBackground, isFalse);
+    expect(tester.widget<GidaLogo>(logo).horizontal, isTrue);
+
+    final backLabel = MaterialLocalizations.of(
+      tester.element(find.byType(PairingScreen)),
+    ).backButtonTooltip;
+    await tester.tap(find.byTooltip(backLabel));
+    await tester.pumpAndSettle();
+    expect(tester.widget<IconButton>(light).isSelected, isTrue);
+
     await tester.tap(dark);
     await tester.pumpAndSettle();
     expect(tester.widget<GidaLogo>(logo).onDarkBackground, isTrue);
@@ -47,6 +63,46 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(PairingScreen), findsOneWidget);
     expect(find.text('Connect your phone'), findsOneWidget);
+    expect(tester.widget<GidaLogo>(logo).onDarkBackground, isTrue);
+    final connect = tester.widget<FilledButton>(find.byType(FilledButton));
+    expect(connect.style?.backgroundColor?.resolve({}), gidaOnboardingTeal);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('welcome branding is centered above the start button', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    const safeTop = 32.0;
+
+    await tester.pumpWidget(
+      _localizedApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(padding: const EdgeInsets.only(top: safeTop, bottom: 20)),
+          child: child!,
+        ),
+        home: WelcomeScreen(
+          brightness: Brightness.light,
+          onBrightnessChanged: (_) {},
+          onGetStarted: () {},
+          onLocaleChanged: (_) {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final logoTop = tester.getTopLeft(find.byType(GidaLogo)).dy;
+    final subtitleBottom = tester
+        .getBottomRight(find.text('Your space for healthy digital balance.'))
+        .dy;
+    final buttonTop = tester.getTopLeft(find.byType(FilledButton)).dy;
+    expect(
+      (logoTop + subtitleBottom) / 2,
+      closeTo((safeTop + buttonTop) / 2, 1),
+    );
   });
 
   testWidgets('welcome action is reachable on a short screen with large text', (
@@ -65,6 +121,8 @@ void main() {
           child: child!,
         ),
         home: WelcomeScreen(
+          brightness: Brightness.light,
+          onBrightnessChanged: (_) {},
           onGetStarted: () => started = true,
           onLocaleChanged: (_) {},
         ),
@@ -78,6 +136,84 @@ void main() {
     await tester.tap(action);
 
     expect(started, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('pairing centers the form and leaves both fields empty', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(390, 760));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final runtime = _ReadyRuntime();
+    addTearDown(runtime.dispose);
+
+    for (final brightness in Brightness.values) {
+      await tester.pumpWidget(
+        _localizedApp(
+          home: PairingScreen(
+            runtime: runtime,
+            brightness: brightness,
+            onPairingComplete: () {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Phone name'), findsOneWidget);
+      expect(find.textContaining("Don't have a code yet"), findsNothing);
+      final fields = find.byType(TextField);
+      expect(fields, findsNWidgets(2));
+      for (final field in tester.widgetList<TextField>(fields)) {
+        expect(field.decoration?.hintText, isNull);
+        expect(field.controller?.text, isEmpty);
+      }
+
+      final headingTop = tester.getTopLeft(find.text('Connect your phone')).dy;
+      final lastElement = brightness == Brightness.dark
+          ? find.byType(GidaSurfaceCard)
+          : find.byType(FilledButton);
+      final contentBottom = tester.getBottomRight(lastElement).dy;
+      final viewport = tester.getRect(find.byType(SingleChildScrollView));
+      expect((headingTop + contentBottom) / 2, closeTo(viewport.center.dy, 1));
+    }
+  });
+
+  testWidgets('pairing form is reachable on a short screen with large text', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(320, 400));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final runtime = _ReadyRuntime();
+    addTearDown(runtime.dispose);
+
+    await tester.pumpWidget(
+      _localizedApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: const TextScaler.linear(2)),
+          child: child!,
+        ),
+        home: PairingScreen(
+          runtime: runtime,
+          brightness: Brightness.dark,
+          onPairingComplete: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final connect = find.text('Connect device');
+    await tester.ensureVisible(connect);
+    await tester.pumpAndSettle();
+    await tester.tap(connect);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Please enter a 6-digit pairing code.'), findsOneWidget);
+    expect(
+      find.text('Please enter a name for this phone before continuing.'),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
   });
 

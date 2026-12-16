@@ -26,6 +26,7 @@ class GidaShell extends StatefulWidget {
 }
 
 class _GidaShellState extends State<GidaShell> {
+  Brightness? _selectedOnboardingBrightness;
   bool _showWelcome = true;
   bool _showPermissions = false;
   int _selectedTab = 0;
@@ -67,9 +68,16 @@ class _GidaShellState extends State<GidaShell> {
         }
 
         if (!widget.runtime.isPaired) {
+          final brightness =
+              _selectedOnboardingBrightness ??
+              MediaQuery.platformBrightnessOf(context);
           if (widget.runtime.requiresPairing || !_showWelcome) {
             return PairingScreen(
               runtime: widget.runtime,
+              brightness: brightness,
+              onBack: widget.runtime.requiresPairing
+                  ? null
+                  : () => setState(() => _showWelcome = true),
               onPairingComplete: () {
                 setState(() {
                   _showPermissions = true;
@@ -79,6 +87,9 @@ class _GidaShellState extends State<GidaShell> {
             );
           }
           return WelcomeScreen(
+            brightness: brightness,
+            onBrightnessChanged: (value) =>
+                setState(() => _selectedOnboardingBrightness = value),
             onGetStarted: () => setState(() => _showWelcome = false),
             onLocaleChanged: widget.onLocaleChanged,
           );
