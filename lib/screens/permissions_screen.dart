@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../app/gida_runtime.dart';
 import '../app/gida_strings.dart';
 import '../app/gida_theme.dart';
+import '../l10n/generated/gida_localizations.dart';
 import '../widgets/gida_widgets.dart';
 
 class PermissionsScreen extends StatelessWidget {
@@ -26,7 +27,9 @@ class PermissionsScreen extends StatelessWidget {
     } catch (_) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text(GidaStrings.permissionSettingsError)),
+        SnackBar(
+          content: Text(GidaLocalizations.of(context).permissionSettingsError),
+        ),
       );
     }
   }
@@ -41,12 +44,13 @@ class PermissionsScreen extends StatelessWidget {
           child: AnimatedBuilder(
             animation: runtime,
             builder: (context, _) {
+              final strings = GidaLocalizations.of(context);
               final missing =
                   (runtime.accessibilityEnabled ? 0 : 1) +
                   (runtime.usageAccessEnabled ? 0 : 1);
               final continueLabel = missing == 0
-                  ? GidaStrings.continueLabel
-                  : GidaStrings.requiredPermissionsLeft(missing);
+                  ? strings.continueLabel
+                  : strings.requiredPermissionsLeft(missing);
               return Column(
                 children: [
                   Expanded(
@@ -62,50 +66,50 @@ class PermissionsScreen extends StatelessWidget {
                           color: GidaColors.outlineVariant,
                         ),
                         Text(
-                          GidaStrings.permissions,
+                          strings.permissions,
                           style: Theme.of(context).textTheme.headlineLarge,
                         ),
                         const SizedBox(height: 6),
                         Text(
-                          GidaStrings.permissionsIntro,
+                          strings.permissionsIntro,
                           style: Theme.of(context).textTheme.bodyMedium,
                         ),
                         const SizedBox(height: 18),
                         _PermissionCard(
-                          title: GidaStrings.accessibilityService,
-                          description: GidaStrings.accessibilityDescription,
+                          title: strings.accessibilityService,
+                          description: strings.accessibilityDescription,
                           icon: Icons.visibility_outlined,
                           required: true,
                           granted: runtime.accessibilityEnabled,
                           actionLabel: runtime.accessibilityEnabled
-                              ? GidaStrings.accessOn
-                              : GidaStrings.turnOnAccess,
+                              ? strings.accessOn
+                              : strings.turnOnAccess,
                           onPressed: () =>
                               _run(context, runtime.openAccessibilitySettings),
                         ),
                         const SizedBox(height: 14),
                         _PermissionCard(
-                          title: GidaStrings.usageAccess,
-                          description: GidaStrings.usageDescription,
+                          title: strings.usageAccess,
+                          description: strings.usageDescription,
                           icon: Icons.hourglass_bottom,
                           required: true,
                           granted: runtime.usageAccessEnabled,
                           actionLabel: runtime.usageAccessEnabled
-                              ? GidaStrings.accessOn
-                              : GidaStrings.turnOnAccess,
+                              ? strings.accessOn
+                              : strings.turnOnAccess,
                           onPressed: () =>
                               _run(context, runtime.openUsageAccessSettings),
                         ),
                         const SizedBox(height: 14),
                         _PermissionCard(
-                          title: GidaStrings.notifications,
-                          description: GidaStrings.notificationsDescription,
+                          title: strings.notifications,
+                          description: strings.notificationsDescription,
                           icon: Icons.notifications_active_outlined,
                           required: false,
                           granted: runtime.notificationAllowed,
                           actionLabel: runtime.notificationAllowed
-                              ? GidaStrings.alertsOn
-                              : GidaStrings.allowAlerts,
+                              ? strings.alertsOn
+                              : strings.allowAlerts,
                           onPressed: runtime.notificationAllowed
                               ? null
                               : () => _run(
@@ -124,7 +128,7 @@ class PermissionsScreen extends StatelessWidget {
                           onPressed: onSkip,
                           iconAlignment: IconAlignment.end,
                           icon: const Icon(Icons.arrow_forward, size: 16),
-                          label: const Text(GidaStrings.skip),
+                          label: Text(strings.skip),
                           style: TextButton.styleFrom(
                             foregroundColor: GidaColors.onSurface,
                             textStyle: Theme.of(context).textTheme.labelLarge,
@@ -184,6 +188,7 @@ class _PermissionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final strings = GidaLocalizations.of(context);
     final recommended = !required;
     return GidaSurfaceCard(
       padding: const EdgeInsets.all(14),
@@ -213,10 +218,8 @@ class _PermissionCard extends StatelessWidget {
                     const SizedBox(height: 1),
                     Text(
                       granted
-                          ? GidaStrings.enabled
-                          : (required
-                                ? GidaStrings.required
-                                : GidaStrings.recommended),
+                          ? strings.enabled
+                          : (required ? strings.required : strings.recommended),
                       style: Theme.of(context).textTheme.labelSmall?.copyWith(
                         color: granted
                             ? GidaColors.secondary

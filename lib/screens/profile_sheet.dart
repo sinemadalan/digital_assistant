@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../app/gida_runtime.dart';
-import '../app/gida_strings.dart';
+import '../l10n/generated/gida_localizations.dart';
 import '../app/gida_theme.dart';
 import '../widgets/gida_widgets.dart';
 
@@ -16,16 +16,17 @@ class ProfileSheet extends StatelessWidget {
   final Future<void> Function() onRevoke;
 
   Future<void> _confirmRevoke(BuildContext context) async {
+    final strings = GidaLocalizations.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         backgroundColor: GidaColors.background,
-        title: const Text(GidaStrings.confirmRevokeTitle),
-        content: const Text(GidaStrings.confirmRevokeDescription),
+        title: Text(strings.confirmRevokeTitle),
+        content: Text(strings.confirmRevokeDescription),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text(GidaStrings.cancel),
+            child: Text(strings.cancel),
           ),
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
@@ -33,7 +34,7 @@ class ProfileSheet extends StatelessWidget {
               backgroundColor: GidaColors.error,
               foregroundColor: GidaColors.white,
             ),
-            child: const Text(GidaStrings.revokeAccess),
+            child: Text(strings.revokeAccess),
           ),
         ],
       ),
@@ -43,14 +44,15 @@ class ProfileSheet extends StatelessWidget {
       await onRevoke();
     } catch (_) {
       if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text(GidaStrings.profileRevokeError)),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(strings.profileRevokeError)));
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final strings = GidaLocalizations.of(context);
     final screenHeight = MediaQuery.sizeOf(context).height;
     return Container(
       height: screenHeight * 0.9,
@@ -81,7 +83,7 @@ class ProfileSheet extends StatelessWidget {
                     children: [
                       Expanded(
                         child: Text(
-                          GidaStrings.profile,
+                          strings.profile,
                           style: Theme.of(context).textTheme.displayMedium,
                         ),
                       ),
@@ -101,7 +103,7 @@ class ProfileSheet extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 20),
-                  _SectionLabel(GidaStrings.deviceInfo),
+                  _SectionLabel(strings.deviceInfo),
                   const SizedBox(height: 6),
                   GidaSurfaceCard(
                     padding: const EdgeInsets.all(12),
@@ -120,21 +122,20 @@ class ProfileSheet extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                runtime.deviceName ??
-                                    GidaStrings.unknownPhoneName,
+                                runtime.deviceName ?? strings.unknownPhoneName,
                                 style: Theme.of(context).textTheme.titleMedium,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
                               Text(
-                                GidaStrings.devicePlatform,
+                                strings.devicePlatform,
                                 style: Theme.of(context).textTheme.bodySmall,
                               ),
                             ],
                           ),
                         ),
-                        const GidaStatusPill(
-                          label: GidaStrings.active,
+                        GidaStatusPill(
+                          label: strings.active,
                           background: GidaColors.secondaryContainer,
                           foreground: GidaColors.onSecondaryContainer,
                         ),
@@ -142,7 +143,7 @@ class ProfileSheet extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 18),
-                  const _SectionLabel(GidaStrings.pairedParent),
+                  _SectionLabel(strings.pairedParent),
                   const SizedBox(height: 6),
                   GidaSurfaceCard(
                     padding: const EdgeInsets.all(12),
@@ -160,18 +161,18 @@ class ProfileSheet extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                GidaStrings.placeholderParentName,
+                                strings.placeholderParentName,
                                 style: Theme.of(context).textTheme.titleMedium,
                               ),
                               Text(
-                                GidaStrings.placeholderParentDescription,
+                                strings.placeholderParentDescription,
                                 style: Theme.of(context).textTheme.bodySmall,
                               ),
                             ],
                           ),
                         ),
-                        const GidaStatusPill(
-                          label: GidaStrings.placeholderStatus,
+                        GidaStatusPill(
+                          label: strings.placeholderStatus,
                           background: GidaColors.peach,
                           foreground: GidaColors.onSurfaceVariant,
                         ),
@@ -183,7 +184,7 @@ class ProfileSheet extends StatelessWidget {
                     children: [
                       Expanded(
                         child: Text(
-                          GidaStrings.linkedTeachers,
+                          strings.linkedTeachers,
                           style: Theme.of(context).textTheme.labelSmall
                               ?.copyWith(
                                 color: GidaColors.onSurfaceVariant,
@@ -192,7 +193,7 @@ class ProfileSheet extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        GidaStrings.linkedCount,
+                        strings.linkedCount,
                         style: Theme.of(context).textTheme.labelSmall,
                       ),
                     ],
@@ -206,13 +207,13 @@ class ProfileSheet extends StatelessWidget {
                     child: Column(
                       children: [
                         _TeacherRow(
-                          name: GidaStrings.placeholderTeacherOne,
-                          details: GidaStrings.placeholderTeacherOneDescription,
+                          name: strings.placeholderTeacherOne,
+                          details: strings.placeholderTeacherOneDescription,
                         ),
                         const Divider(height: 1, color: Color(0x55DEC0B6)),
                         _TeacherRow(
-                          name: GidaStrings.placeholderTeacherTwo,
-                          details: GidaStrings.placeholderTeacherTwoDescription,
+                          name: strings.placeholderTeacherTwo,
+                          details: strings.placeholderTeacherTwoDescription,
                         ),
                       ],
                     ),
@@ -228,7 +229,7 @@ class ProfileSheet extends StatelessWidget {
                 child: FilledButton.icon(
                   onPressed: () => _confirmRevoke(context),
                   icon: const Icon(Icons.link_off, size: 17),
-                  label: const Text(GidaStrings.revokeAccess),
+                  label: Text(strings.revokeAccess),
                   style: FilledButton.styleFrom(
                     backgroundColor: GidaColors.error,
                     foregroundColor: GidaColors.white,
@@ -272,34 +273,37 @@ class _TeacherRow extends StatelessWidget {
   final String details;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 8),
-    child: Row(
-      children: [
-        const GidaIconBadge(
-          icon: Icons.school_outlined,
-          background: GidaColors.tertiaryContainer,
-          foreground: GidaColors.primary,
-          size: 38,
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(name, style: Theme.of(context).textTheme.titleMedium),
-              Text(details, style: Theme.of(context).textTheme.bodySmall),
-            ],
+  Widget build(BuildContext context) {
+    final strings = GidaLocalizations.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        children: [
+          const GidaIconBadge(
+            icon: Icons.school_outlined,
+            background: GidaColors.tertiaryContainer,
+            foreground: GidaColors.primary,
+            size: 38,
           ),
-        ),
-        Text(
-          GidaStrings.placeholderStatus,
-          style: Theme.of(context).textTheme.labelSmall?.copyWith(
-            color: GidaColors.primary,
-            fontWeight: FontWeight.w700,
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(name, style: Theme.of(context).textTheme.titleMedium),
+                Text(details, style: Theme.of(context).textTheme.bodySmall),
+              ],
+            ),
           ),
-        ),
-      ],
-    ),
-  );
+          Text(
+            strings.placeholderStatus,
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              color: GidaColors.primary,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

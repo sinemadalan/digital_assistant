@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../app/gida_runtime.dart';
 import '../app/gida_strings.dart';
 import '../app/gida_theme.dart';
+import '../l10n/generated/gida_localizations.dart';
 import '../widgets/gida_widgets.dart';
 
 class PairingScreen extends StatefulWidget {
@@ -65,191 +66,196 @@ class _PairingScreenState extends State<PairingScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: GidaColors.background,
-    body: SafeArea(
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 390),
-          child: Column(
-            children: [
-              const SizedBox(height: 26),
-              const GidaLogo(),
-              Expanded(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(20, 94, 20, 20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        GidaStrings.connectPhone,
-                        style: Theme.of(context).textTheme.headlineLarge
-                            ?.copyWith(fontSize: 24, height: 1.2),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        GidaStrings.pairingIntro,
-                        style: Theme.of(context).textTheme.bodyMedium,
-                      ),
-                      const SizedBox(height: 18),
-                      AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 220),
-                        switchInCurve: Curves.easeOutCubic,
-                        switchOutCurve: Curves.easeInCubic,
-                        transitionBuilder: (child, animation) => SizeTransition(
-                          sizeFactor: animation,
-                          alignment: Alignment.topCenter,
-                          child: FadeTransition(
-                            opacity: animation,
-                            child: child,
-                          ),
+  Widget build(BuildContext context) {
+    final strings = GidaLocalizations.of(context);
+    return Scaffold(
+      backgroundColor: GidaColors.background,
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 390),
+            child: Column(
+              children: [
+                const SizedBox(height: 26),
+                const GidaLogo(),
+                Expanded(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(20, 94, 20, 20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          strings.connectPhone,
+                          style: Theme.of(context).textTheme.headlineLarge
+                              ?.copyWith(fontSize: 24, height: 1.2),
                         ),
-                        child: _failedAttempt == null
-                            ? const SizedBox.shrink(key: ValueKey('no-error'))
-                            : Padding(
-                                key: ValueKey(
-                                  'error-${_failedAttempt!.statusCode}-${_failedAttempt!.error}',
-                                ),
-                                padding: const EdgeInsets.only(bottom: 16),
-                                child: _PairingErrorNotice(
-                                  attempt: _failedAttempt!,
+                        const SizedBox(height: 6),
+                        Text(
+                          strings.pairingIntro,
+                          style: Theme.of(context).textTheme.bodyMedium,
+                        ),
+                        const SizedBox(height: 18),
+                        AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 220),
+                          switchInCurve: Curves.easeOutCubic,
+                          switchOutCurve: Curves.easeInCubic,
+                          transitionBuilder: (child, animation) =>
+                              SizeTransition(
+                                sizeFactor: animation,
+                                alignment: Alignment.topCenter,
+                                child: FadeTransition(
+                                  opacity: animation,
+                                  child: child,
                                 ),
                               ),
-                      ),
-                      GidaSurfaceCard(
-                        padding: const EdgeInsets.all(20),
-                        child: Form(
-                          key: _formKey,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                GidaStrings.pairingCode,
-                                style: Theme.of(context).textTheme.labelLarge,
-                              ),
-                              const SizedBox(height: 4),
-                              TextFormField(
-                                controller: _codeController,
-                                keyboardType: TextInputType.number,
-                                textInputAction: TextInputAction.next,
-                                autofillHints: const [
-                                  AutofillHints.oneTimeCode,
-                                ],
-                                inputFormatters: [
-                                  FilteringTextInputFormatter.digitsOnly,
-                                  LengthLimitingTextInputFormatter(6),
-                                ],
-                                style: Theme.of(context).textTheme.titleLarge
-                                    ?.copyWith(
-                                      fontFamily: GidaTypography.mono,
-                                      fontFamilyFallback: const [
-                                        'monospace',
-                                        'Roboto Mono',
-                                      ],
-                                      fontSize: 24,
-                                      letterSpacing: 2,
-                                    ),
-                                decoration: const InputDecoration(
-                                  hintText: GidaStrings.pairingCodeHint,
-                                  prefixIcon: Icon(
-                                    Icons.pin_outlined,
-                                    size: 20,
+                          child: _failedAttempt == null
+                              ? const SizedBox.shrink(key: ValueKey('no-error'))
+                              : Padding(
+                                  key: ValueKey(
+                                    'error-${_failedAttempt!.statusCode}-${_failedAttempt!.error}',
+                                  ),
+                                  padding: const EdgeInsets.only(bottom: 16),
+                                  child: _PairingErrorNotice(
+                                    attempt: _failedAttempt!,
                                   ),
                                 ),
-                                onChanged: (_) {
-                                  if (_failedAttempt != null) {
-                                    setState(() => _failedAttempt = null);
-                                  }
-                                },
-                                validator: (value) {
-                                  final code = value?.trim() ?? '';
-                                  if (!RegExp(r'^[0-9]{6}$').hasMatch(code)) {
-                                    return GidaStrings.invalidPairingCode;
-                                  }
-                                  return null;
-                                },
-                              ),
-                              const SizedBox(height: 5),
-                              Text(
-                                GidaStrings.pairingHelp,
-                                style: Theme.of(context).textTheme.bodySmall
-                                    ?.copyWith(
-                                      color: GidaColors.onSurfaceVariant,
-                                    ),
-                              ),
-                              const SizedBox(height: 18),
-                              Text(
-                                GidaStrings.phoneName,
-                                style: Theme.of(context).textTheme.labelLarge,
-                              ),
-                              const SizedBox(height: 4),
-                              TextFormField(
-                                controller: _nameController,
-                                textCapitalization: TextCapitalization.words,
-                                textInputAction: TextInputAction.done,
-                                onFieldSubmitted: (_) => _connect(),
-                                decoration: const InputDecoration(
-                                  hintText: GidaStrings.phoneNameHint,
+                        ),
+                        GidaSurfaceCard(
+                          padding: const EdgeInsets.all(20),
+                          child: Form(
+                            key: _formKey,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  strings.pairingCode,
+                                  style: Theme.of(context).textTheme.labelLarge,
                                 ),
-                                validator: (value) {
-                                  if ((value ?? '').trim().isEmpty) {
-                                    return GidaStrings.missingPhoneName;
-                                  }
-                                  return null;
-                                },
-                                onChanged: (value) {
-                                  final clearsNameError =
-                                      _showNameError && value.trim().isNotEmpty;
-                                  if (clearsNameError ||
-                                      _failedAttempt != null) {
-                                    setState(() {
-                                      if (clearsNameError) {
-                                        _showNameError = false;
-                                      }
-                                      _failedAttempt = null;
-                                    });
-                                  }
-                                },
-                              ),
-                              const SizedBox(height: 5),
-                              Text(
-                                GidaStrings.phoneNameHelp,
-                                style: Theme.of(context).textTheme.bodySmall
-                                    ?.copyWith(
-                                      color: GidaColors.onSurfaceVariant,
+                                const SizedBox(height: 4),
+                                TextFormField(
+                                  controller: _codeController,
+                                  keyboardType: TextInputType.number,
+                                  textInputAction: TextInputAction.next,
+                                  autofillHints: const [
+                                    AutofillHints.oneTimeCode,
+                                  ],
+                                  inputFormatters: [
+                                    FilteringTextInputFormatter.digitsOnly,
+                                    LengthLimitingTextInputFormatter(6),
+                                  ],
+                                  style: Theme.of(context).textTheme.titleLarge
+                                      ?.copyWith(
+                                        fontFamily: GidaTypography.mono,
+                                        fontFamilyFallback: const [
+                                          'monospace',
+                                          'Roboto Mono',
+                                        ],
+                                        fontSize: 24,
+                                        letterSpacing: 2,
+                                      ),
+                                  decoration: InputDecoration(
+                                    hintText: strings.pairingCodeHint,
+                                    prefixIcon: const Icon(
+                                      Icons.pin_outlined,
+                                      size: 20,
                                     ),
-                              ),
-                              const SizedBox(height: 18),
-                              AnimatedBuilder(
-                                animation: widget.runtime,
-                                builder: (context, _) => GidaPrimaryButton(
-                                  label: GidaStrings.connectDevice,
-                                  onPressed: _connect,
-                                  busy: widget.runtime.isPairing,
+                                  ),
+                                  onChanged: (_) {
+                                    if (_failedAttempt != null) {
+                                      setState(() => _failedAttempt = null);
+                                    }
+                                  },
+                                  validator: (value) {
+                                    final code = value?.trim() ?? '';
+                                    if (!RegExp(r'^[0-9]{6}$').hasMatch(code)) {
+                                      return strings.invalidPairingCode;
+                                    }
+                                    return null;
+                                  },
                                 ),
-                              ),
-                            ],
+                                const SizedBox(height: 5),
+                                Text(
+                                  strings.pairingHelp,
+                                  style: Theme.of(context).textTheme.bodySmall
+                                      ?.copyWith(
+                                        color: GidaColors.onSurfaceVariant,
+                                      ),
+                                ),
+                                const SizedBox(height: 18),
+                                Text(
+                                  strings.phoneName,
+                                  style: Theme.of(context).textTheme.labelLarge,
+                                ),
+                                const SizedBox(height: 4),
+                                TextFormField(
+                                  controller: _nameController,
+                                  textCapitalization: TextCapitalization.words,
+                                  textInputAction: TextInputAction.done,
+                                  onFieldSubmitted: (_) => _connect(),
+                                  decoration: InputDecoration(
+                                    hintText: strings.phoneNameHint,
+                                  ),
+                                  validator: (value) {
+                                    if ((value ?? '').trim().isEmpty) {
+                                      return strings.missingPhoneName;
+                                    }
+                                    return null;
+                                  },
+                                  onChanged: (value) {
+                                    final clearsNameError =
+                                        _showNameError &&
+                                        value.trim().isNotEmpty;
+                                    if (clearsNameError ||
+                                        _failedAttempt != null) {
+                                      setState(() {
+                                        if (clearsNameError) {
+                                          _showNameError = false;
+                                        }
+                                        _failedAttempt = null;
+                                      });
+                                    }
+                                  },
+                                ),
+                                const SizedBox(height: 5),
+                                Text(
+                                  strings.phoneNameHelp,
+                                  style: Theme.of(context).textTheme.bodySmall
+                                      ?.copyWith(
+                                        color: GidaColors.onSurfaceVariant,
+                                      ),
+                                ),
+                                const SizedBox(height: 18),
+                                AnimatedBuilder(
+                                  animation: widget.runtime,
+                                  builder: (context, _) => GidaPrimaryButton(
+                                    label: strings.connectDevice,
+                                    onPressed: _connect,
+                                    busy: widget.runtime.isPairing,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(28, 0, 28, 16),
-                child: Text(
-                  GidaStrings.noPairingCode,
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.labelSmall,
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(28, 0, 28, 16),
+                  child: Text(
+                    strings.noPairingCode,
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.labelSmall,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _PairingErrorNotice extends StatelessWidget {
@@ -259,22 +265,25 @@ class _PairingErrorNotice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final strings = GidaLocalizations.of(context);
     final code = attempt.statusCode;
-    final internalError =
-        attempt.error == GidaStrings.pairingResponseIncomplete ||
-        attempt.error == GidaStrings.pairingStorageError;
     final title = switch (code) {
-      400 => GidaStrings.wrongPairingTitle,
-      409 => GidaStrings.codeAlreadyUsedTitle,
-      429 => GidaStrings.tooManyTriesTitle,
-      _ => GidaStrings.cantConnectTitle,
+      400 => strings.wrongPairingTitle,
+      409 => strings.codeAlreadyUsedTitle,
+      429 => strings.tooManyTriesTitle,
+      _ => strings.cantConnectTitle,
     };
     final body = switch (code) {
-      400 => GidaStrings.wrongPairingBody,
-      409 => GidaStrings.pairingAlreadyUsed,
-      429 => GidaStrings.tooManyTriesBody,
-      null => internalError ? attempt.error! : GidaStrings.pairingNetworkError,
-      _ => GidaStrings.pairingServerError,
+      400 => strings.wrongPairingBody,
+      409 => strings.pairingAlreadyUsed,
+      429 => strings.tooManyTriesBody,
+      null => switch (attempt.error) {
+        GidaStrings.pairingResponseIncomplete =>
+          strings.pairingResponseIncomplete,
+        GidaStrings.pairingStorageError => strings.pairingStorageError,
+        _ => strings.pairingNetworkError,
+      },
+      _ => strings.pairingServerError,
     };
 
     return Semantics(
@@ -314,7 +323,7 @@ class _PairingErrorNotice extends StatelessWidget {
                       if (code != null) ...[
                         const SizedBox(width: 8),
                         GidaStatusPill(
-                          label: GidaStrings.codeLabel(code),
+                          label: strings.codeLabel(code),
                           background: GidaColors.white,
                           foreground: GidaColors.onErrorContainer,
                         ),

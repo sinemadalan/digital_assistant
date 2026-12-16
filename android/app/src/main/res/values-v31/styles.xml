@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="LaunchTheme" parent="@style/GidaLaunchTheme">
+        <item name="android:windowBackground">@color/gida_splash_background</item>
+        <item name="android:windowSplashScreenBackground">@color/gida_splash_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/gida_splash_logo</item>
+    </style>
+</resources>

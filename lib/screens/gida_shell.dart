@@ -12,9 +12,14 @@ import 'usage_screen.dart';
 import 'welcome_screen.dart';
 
 class GidaShell extends StatefulWidget {
-  const GidaShell({required this.runtime, super.key});
+  const GidaShell({
+    required this.runtime,
+    required this.onLocaleChanged,
+    super.key,
+  });
 
   final GidaRuntime runtime;
+  final ValueChanged<Locale> onLocaleChanged;
 
   @override
   State<GidaShell> createState() => _GidaShellState();
@@ -75,6 +80,7 @@ class _GidaShellState extends State<GidaShell> {
           }
           return WelcomeScreen(
             onGetStarted: () => setState(() => _showWelcome = false),
+            onLocaleChanged: widget.onLocaleChanged,
           );
         }
 
@@ -158,23 +164,38 @@ class _StartingScreen extends StatelessWidget {
   const _StartingScreen();
 
   @override
-  Widget build(BuildContext context) => const Scaffold(
-    backgroundColor: GidaColors.background,
-    body: Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          GidaLogo(),
-          SizedBox(height: 24),
-          SizedBox.square(
-            dimension: 22,
-            child: CircularProgressIndicator(
-              strokeWidth: 2,
-              color: GidaColors.primary,
-            ),
-          ),
-        ],
+  Widget build(BuildContext context) {
+    final isDark = MediaQuery.platformBrightnessOf(context) == Brightness.dark;
+    final background = isDark ? const Color(0xFF0E203E) : Colors.white;
+    final iconBrightness = isDark ? Brightness.light : Brightness.dark;
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: iconBrightness,
+        statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
+        systemNavigationBarColor: background,
+        systemNavigationBarIconBrightness: iconBrightness,
       ),
-    ),
-  );
+      child: Scaffold(
+        backgroundColor: background,
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              GidaLogo(width: 112, onDarkBackground: isDark),
+              const SizedBox(height: 24),
+              SizedBox.square(
+                dimension: 22,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: isDark ? const Color(0xFF06BFB3) : GidaColors.primary,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

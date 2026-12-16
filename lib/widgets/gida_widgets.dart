@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../app/gida_strings.dart';
 import '../app/gida_theme.dart';
+import '../l10n/generated/gida_localizations.dart';
 
 class GidaSurfaceCard extends StatelessWidget {
   const GidaSurfaceCard({
@@ -242,36 +243,39 @@ class GidaBottomNavigationBar extends StatelessWidget {
   final ValueChanged<int> onSelected;
 
   @override
-  Widget build(BuildContext context) => Container(
-    decoration: const BoxDecoration(
-      color: GidaColors.white,
-      border: Border(top: BorderSide(color: Color(0x33DEC0B6))),
-    ),
-    child: SafeArea(
-      top: false,
-      child: SizedBox(
-        height: 58,
-        child: Row(
-          children: [
-            _NavigationItem(
-              icon: Icons.home_outlined,
-              selectedIcon: Icons.home,
-              label: GidaStrings.home,
-              selected: selectedIndex == 0,
-              onTap: () => onSelected(0),
-            ),
-            _NavigationItem(
-              icon: Icons.bar_chart_outlined,
-              selectedIcon: Icons.bar_chart,
-              label: GidaStrings.usage,
-              selected: selectedIndex == 1,
-              onTap: () => onSelected(1),
-            ),
-          ],
+  Widget build(BuildContext context) {
+    final strings = GidaLocalizations.of(context);
+    return Container(
+      decoration: const BoxDecoration(
+        color: GidaColors.white,
+        border: Border(top: BorderSide(color: Color(0x33DEC0B6))),
+      ),
+      child: SafeArea(
+        top: false,
+        child: SizedBox(
+          height: 58,
+          child: Row(
+            children: [
+              _NavigationItem(
+                icon: Icons.home_outlined,
+                selectedIcon: Icons.home,
+                label: strings.home,
+                selected: selectedIndex == 0,
+                onTap: () => onSelected(0),
+              ),
+              _NavigationItem(
+                icon: Icons.bar_chart_outlined,
+                selectedIcon: Icons.bar_chart,
+                label: strings.usage,
+                selected: selectedIndex == 1,
+                onTap: () => onSelected(1),
+              ),
+            ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _NavigationItem extends StatelessWidget {
@@ -320,79 +324,72 @@ class _NavigationItem extends StatelessWidget {
 }
 
 class GidaLogo extends StatelessWidget {
-  const GidaLogo({super.key, this.light = false, this.compact = false});
+  const GidaLogo({super.key, this.width = 48, this.onDarkBackground = false});
 
-  final bool light;
-  final bool compact;
+  static const aspectRatio = 435 / 578;
+
+  final double width;
+  final bool onDarkBackground;
+
+  // The source has a white matte. Both brand colors have a low red channel,
+  // so the alpha row subtracts red from source alpha to remove the matte.
+  static const _lightFilter = ColorFilter.matrix(<double>[
+    1,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1,
+    0,
+    0,
+    -1.135,
+    0,
+    0,
+    1.135,
+    0,
+  ]);
+
+  // The green/red difference distinguishes the teal from the navy, which
+  // becomes white on dark backgrounds.
+  static const _darkFilter = ColorFilter.matrix(<double>[
+    2,
+    -2,
+    0,
+    0,
+    300,
+    0.37,
+    -0.37,
+    0,
+    0,
+    262,
+    0.46,
+    -0.46,
+    0,
+    0,
+    265,
+    -1.135,
+    0,
+    0,
+    1.135,
+    0,
+  ]);
 
   @override
-  Widget build(BuildContext context) => Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      CustomPaint(
-        size: Size(compact ? 23 : 27, compact ? 19 : 22),
-        painter: _LeafMarkPainter(),
-      ),
-      const SizedBox(width: 7),
-      Text(
-        GidaStrings.brand,
-        style: Theme.of(context).textTheme.titleLarge?.copyWith(
-          color: light ? GidaColors.white : GidaColors.primary,
-          fontWeight: FontWeight.w700,
-        ),
-      ),
-    ],
+  Widget build(BuildContext context) => ColorFiltered(
+    colorFilter: onDarkBackground ? _darkFilter : _lightFilter,
+    child: Image.asset(
+      'assets/images/gida_logo.png',
+      width: width,
+      height: width / aspectRatio,
+      fit: BoxFit.contain,
+      semanticLabel: GidaStrings.brand,
+    ),
   );
-}
-
-class _LeafMarkPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()..style = PaintingStyle.fill;
-    final center = Offset(size.width * 0.5, size.height * 0.86);
-    final left = Path()
-      ..moveTo(center.dx, center.dy)
-      ..quadraticBezierTo(
-        size.width * 0.05,
-        size.height * 0.73,
-        size.width * 0.12,
-        size.height * 0.12,
-      )
-      ..quadraticBezierTo(
-        size.width * 0.81,
-        size.height * 0.1,
-        center.dx,
-        center.dy,
-      );
-    paint.color = const Color(0xFF6BA65A);
-    canvas.drawPath(left, paint);
-
-    final right = Path()
-      ..moveTo(center.dx, center.dy)
-      ..quadraticBezierTo(
-        size.width * 0.95,
-        size.height * 0.73,
-        size.width * 0.88,
-        size.height * 0.12,
-      )
-      ..quadraticBezierTo(
-        size.width * 0.19,
-        size.height * 0.1,
-        center.dx,
-        center.dy,
-      );
-    paint.color = const Color(0xFF8AB965);
-    canvas.drawPath(right, paint);
-    canvas.drawLine(
-      Offset(center.dx, size.height * 0.4),
-      center,
-      Paint()
-        ..color = const Color(0xFF4C8654)
-        ..strokeWidth = 1.4
-        ..strokeCap = StrokeCap.round,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
