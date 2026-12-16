@@ -98,6 +98,7 @@ class _GidaShellState extends State<GidaShell> {
         if (_showPermissions) {
           return PermissionsScreen(
             runtime: widget.runtime,
+            brightness: _selectedOnboardingBrightness,
             onContinue: () => setState(() {
               _showPermissions = false;
               _selectedTab = 0;

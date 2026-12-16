@@ -246,6 +246,8 @@ void main() {
       expect(find.text('Welcome to GiDA'), findsOneWidget);
       await tester.tap(find.text('TR'));
       await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Koyu tema'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Başla'));
       await tester.pumpAndSettle();
 
@@ -261,6 +263,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('İzinler'), findsOneWidget);
+      expect(
+        tester.widget<GidaLogo>(find.byType(GidaLogo)).onDarkBackground,
+        isTrue,
+      );
       await tester.tap(find.text('Atla'));
       await tester.pumpAndSettle();
       expect(find.text('Etkinlik'), findsOneWidget);
