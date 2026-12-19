@@ -180,5 +180,25 @@
         "type": "int"
       }
     }
+  },
+  "lessThanOneSecond": "<1s",
+  "secondsShort": "{seconds}s",
+  "@secondsShort": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "durationWithSeconds": "{duration} {seconds}s",
+  "@durationWithSeconds": {
+    "placeholders": {
+      "duration": {
+        "type": "String"
+      },
+      "seconds": {
+        "type": "int"
+      }
+    }
   }
 }

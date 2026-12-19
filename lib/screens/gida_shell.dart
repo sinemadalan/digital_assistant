@@ -130,29 +130,11 @@ class _GidaShellState extends State<GidaShell> {
               if (_showUsage)
                 MaterialPage<void>(
                   key: _usagePageKey,
-                  child: AnnotatedRegion<SystemUiOverlayStyle>(
-                    value: const SystemUiOverlayStyle(
-                      statusBarColor: Colors.transparent,
-                      statusBarIconBrightness: Brightness.dark,
-                      statusBarBrightness: Brightness.light,
-                      systemNavigationBarColor: GidaColors.background,
-                      systemNavigationBarIconBrightness: Brightness.dark,
-                    ),
-                    child: Scaffold(
-                      backgroundColor: GidaColors.background,
-                      body: SafeArea(
-                        child: Center(
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 430),
-                            child: UsageScreen(
-                              runtime: widget.runtime,
-                              onOpenPermissions: _openPermissions,
-                              onRefresh: widget.runtime.refreshUsage,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
+                  child: UsageScreen(
+                    runtime: widget.runtime,
+                    isDark: brightness == Brightness.dark,
+                    onOpenPermissions: _openPermissions,
+                    onRefresh: widget.runtime.refreshUsage,
                   ),
                 ),
             ],

@@ -48,6 +48,57 @@ void main() {
     expect(activity, findsOneWidget);
   });
 
+  testWidgets('usage shows seconds for short sessions in the chart and list', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(430, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final runtime = _PairedRuntime()
+      ..todayUsage = const [
+        AppScreenTime(
+          packageName: 'example.limited',
+          appName: 'Limited',
+          duration: Duration(minutes: 1, seconds: 15),
+        ),
+        AppScreenTime(
+          packageName: 'com.google.android.googlequicksearchbox',
+          appName: 'Google',
+          duration: Duration(seconds: 30),
+        ),
+        AppScreenTime(
+          packageName: 'example.brief',
+          appName: 'Brief',
+          duration: Duration(milliseconds: 250),
+        ),
+        AppScreenTime(
+          packageName: 'example.idle',
+          appName: 'Idle',
+          duration: Duration.zero,
+        ),
+      ]
+      ..dailyLimits = const [
+        AppUsageLimit(
+          packageName: 'example.limited',
+          appName: 'Limited',
+          dailyLimit: Duration(minutes: 2),
+        ),
+      ];
+    addTearDown(runtime.dispose);
+
+    await tester.pumpWidget(_app(runtime));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('App usage & limits'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('1m 45s'), findsOneWidget);
+    expect(find.text('1m 15s'), findsOneWidget);
+    expect(find.text('30s'), findsOneWidget);
+    expect(find.text('30s used'), findsOneWidget);
+    expect(find.text('45s left'), findsOneWidget);
+    expect(find.text('<1s used'), findsOneWidget);
+    expect(find.text('0s used'), findsOneWidget);
+  });
+
   testWidgets('Home measures progress only against apps with daily limits', (
     tester,
   ) async {

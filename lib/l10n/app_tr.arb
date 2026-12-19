@@ -115,5 +115,8 @@
   "codeLabel": "Kod {code}",
   "requiredPermissionsLeft": "{count} zorunlu izin kaldı",
   "minutesShort": "{minutes} dk",
-  "hoursMinutesShort": "{hours} sa {minutes} dk"
+  "hoursMinutesShort": "{hours} sa {minutes} dk",
+  "lessThanOneSecond": "<1 sn",
+  "secondsShort": "{seconds} sn",
+  "durationWithSeconds": "{duration} {seconds} sn"
 }
