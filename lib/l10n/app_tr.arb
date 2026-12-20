@@ -28,7 +28,7 @@
   "permissions": "İzinler",
   "permissionsIntro": "GiDA’nın dijital alanını güvende tutabilmesi için izin ver.",
   "accessibilityService": "Erişilebilirlik hizmeti",
-  "accessibilityDescription": "Ekrandaki zararlı içerikleri anlık olarak tespit eder.",
+  "accessibilityDescription": "Risk analizi için izlenen uygulamalarda zararlı içeriği tespit eder.",
   "usageAccess": "Kullanım erişimi",
   "usageDescription": "Dengeli kullanım için uygulamalarda geçirdiğin süreyi takip eder.",
   "notifications": "Bildirimler",

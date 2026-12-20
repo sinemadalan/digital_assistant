@@ -1,6 +1,6 @@
 package com.example.accessibility_service.screentime
 
-import com.example.accessibility_service.networking.ScreenTimeApiResult
+import com.example.accessibility_service.networking.DevicePostResult
 import java.time.Clock
 import java.time.LocalDate
 
@@ -19,10 +19,10 @@ internal class ScreenTimeSync(
     private val readToday: suspend () -> DailyAppUsage?,
     private val readDay: suspend (Long, Long) -> DailyAppUsage?,
     private val label: (String) -> String,
-    private val send: suspend (String, String) -> ScreenTimeApiResult,
+    private val send: suspend (String, String) -> DevicePostResult,
     private val revoke: suspend (String) -> Unit,
     private val save: suspend (ScreenTimeProgress) -> Unit,
-    private val log: (LocalDate, Int, ScreenTimeApiResult) -> Unit,
+    private val log: (LocalDate, Int, DevicePostResult) -> Unit,
 ) {
     suspend fun run(token: String, initial: ScreenTimeProgress): SyncOutcome {
         val today = LocalDate.now(clock)
@@ -39,17 +39,17 @@ internal class ScreenTimeSync(
                 val result = send(token, request.toString())
                 log(snapshot.day, request.getJSONArray("apps").length(), result)
                 when (result) {
-                    is ScreenTimeApiResult.Success -> Unit
-                    is ScreenTimeApiResult.Dropped -> {
+                    is DevicePostResult.Success -> Unit
+                    is DevicePostResult.Dropped -> {
                         accepted = false
                         break
                     }
-                    ScreenTimeApiResult.Unauthorized -> {
+                    DevicePostResult.Unauthorized -> {
                         revoke(token)
                         return SyncOutcome.COMPLETE
                     }
-                    is ScreenTimeApiResult.Retryable, ScreenTimeApiResult.NetworkError,
-                    ScreenTimeApiResult.Timeout -> return SyncOutcome.RETRY
+                    is DevicePostResult.Retryable, DevicePostResult.NetworkError,
+                    DevicePostResult.Timeout -> return SyncOutcome.RETRY
                 }
             }
             state = ScreenTimeProgress(

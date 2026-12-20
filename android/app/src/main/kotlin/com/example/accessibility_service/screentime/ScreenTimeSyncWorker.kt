@@ -18,7 +18,8 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.example.accessibility_service.NativeTokenStore
 import com.example.accessibility_service.limits.AppLimitsRuntime
-import com.example.accessibility_service.networking.ScreenTimeApiClient
+import com.example.accessibility_service.networking.DevicePostApiClient
+import com.example.accessibility_service.networking.DevicePostEndpoint
 import java.io.IOException
 import java.time.Clock
 import java.time.LocalDate
@@ -68,7 +69,7 @@ class ScreenTimeSyncWorker(context: Context, params: WorkerParameters) : Corouti
                     readToday = reader::readToday,
                     readDay = { start, end -> reader.readDay(start, end, ISTANBUL_ZONE) },
                     label = { reader.appPresentation(it, includeIcon = false).label },
-                    send = ScreenTimeApiClient()::send,
+                    send = DevicePostApiClient(DevicePostEndpoint.SCREEN_TIME)::send,
                     revoke = { tokens.clearTokenIfMatches(it) },
                     save = { state ->
                         store.edit {

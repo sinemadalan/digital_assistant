@@ -6,7 +6,6 @@ import android.app.KeyguardManager
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Resources
 import android.graphics.Bitmap
@@ -89,20 +88,11 @@ internal class ScreenTimeReader(context: Context) {
         val screenAvailable = live && appContext.getSystemService(PowerManager::class.java).isInteractive &&
             !appContext.getSystemService(KeyguardManager::class.java).isKeyguardLocked
         val totals = calculateForegroundUsage(events.asForegroundEvents(), dayStartMs, endMs, screenAvailable, recovery)
-        val excludedPackages = systemSurfaces()
-        val measured = DailyAppUsage(dayStartMs, endMs, totals.filterKeys { it !in excludedPackages })
+        val measured = DailyAppUsage(dayStartMs, endMs, totals)
         if (live && (saved == null || endMs >= saved.latest.measuredAtMs)) {
             checkpoints.save(ScreenTimeCheckpoint(bootCount, measured, recovery))
         }
         return measured
-    }
-
-    @Suppress("DEPRECATION")
-    private fun systemSurfaces(): Set<String> {
-        val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-        val homePackages = appContext.packageManager.queryIntentActivities(homeIntent, 0)
-            .map { it.activityInfo.packageName }
-        return setOf("android", "com.android.systemui") + homePackages
     }
 
     @Suppress("DEPRECATION")

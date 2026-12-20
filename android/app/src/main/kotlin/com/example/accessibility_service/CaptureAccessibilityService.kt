@@ -31,6 +31,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
+import com.example.accessibility_service.deviceapps.DeviceAppsSyncWorker
 import com.example.accessibility_service.limits.AppLimitsRuntime
 import com.example.accessibility_service.limits.LimitForegroundState
 import com.example.accessibility_service.Util.NodeWalker
@@ -191,7 +192,7 @@ class CaptureAccessibilityService : AccessibilityService() {
 
         @Volatile
         var activeService: CaptureAccessibilityService? = null
-        private val TARGET_APPS = mapOf(
+        private val RISK_ANALYSIS_APPS = mapOf(
             "com.instagram.android" to "Instagram",
             "com.whatsapp" to "WhatsApp",
             "com.facebook.katana" to "Facebook",
@@ -231,6 +232,7 @@ class CaptureAccessibilityService : AccessibilityService() {
         AccessibilityState.setRunning(true)
         activeService = this
         Log.i(TAG, "Capture accessibility service connected")
+        serviceScope.launch { DeviceAppsSyncWorker.scheduleIfEnrolled(applicationContext) }
         appLimits.requestRefresh()
         if (limitsMonitoringJob == null) {
             val foreground = LimitForegroundState()
@@ -1015,7 +1017,7 @@ class CaptureAccessibilityService : AccessibilityService() {
 
     private fun handleApp(event: AccessibilityEvent){
         val packageName = event.packageName?.toString() ?: return
-        val appName = TARGET_APPS[packageName] ?: return
+        val appName = RISK_ANALYSIS_APPS[packageName] ?: return
         // --- SCREENSHOT LOGIC ---
         val now = System.currentTimeMillis()
         val isIgnorable = isIgnorableEvent(event)
@@ -1067,7 +1069,7 @@ class CaptureAccessibilityService : AccessibilityService() {
             appName = appName,
             eventType = capturedEventName,
             screenSummary = screenSummary,
-            isTargetApp = TARGET_APPS.containsKey(packageName),
+            isTargetApp = RISK_ANALYSIS_APPS.containsKey(packageName),
             isSupportedEventType = event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
                     event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,
             capturedAt = capturedAt,

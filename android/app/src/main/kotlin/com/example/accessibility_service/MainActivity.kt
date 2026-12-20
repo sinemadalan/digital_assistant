@@ -8,6 +8,7 @@ import android.net.Uri
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
 import androidx.lifecycle.lifecycleScope
+import com.example.accessibility_service.deviceapps.DeviceAppsSyncWorker
 import com.example.accessibility_service.limits.AppLimitsRuntime
 import com.example.accessibility_service.screentime.ScreenTimeReader
 import com.example.accessibility_service.screentime.ScreenTimeSyncWorker
@@ -43,7 +44,7 @@ class MainActivity : FlutterActivity() {
         registerScreenTimeChannel(flutterEngine)
         registerUsageLimitsChannel(flutterEngine)
         AppLimitsRuntime.get(applicationContext).requestRefresh()
-        lifecycleScope.launch { ScreenTimeSyncWorker.scheduleIfEnrolled(applicationContext) }
+        lifecycleScope.launch { scheduleDeviceDataSync() }
 
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, EVENT_CHANNEL).setStreamHandler(
             object : EventChannel.StreamHandler {
@@ -392,7 +393,7 @@ class MainActivity : FlutterActivity() {
                     if (accepted) {
                         AppLimitsRuntime.get(applicationContext).requestRefresh()
                         CaptureAccessibilityService.notifyAuthTokenAvailable()
-                        ScreenTimeSyncWorker.scheduleIfEnrolled(applicationContext)
+                        scheduleDeviceDataSync()
                     }
                     result.success(accepted)
                 } catch (e: Exception) {
@@ -420,7 +421,7 @@ class MainActivity : FlutterActivity() {
                     nativeTokenStore.installFreshEnrollInfo(token, device_name, device_id, server_url)
                     AppLimitsRuntime.get(applicationContext).requestRefresh()
                     CaptureAccessibilityService.notifyAuthTokenAvailable()
-                    ScreenTimeSyncWorker.scheduleIfEnrolled(applicationContext)
+                    scheduleDeviceDataSync()
                     result.success(null)
                 } catch (e: Exception) {
                     result.error(
@@ -483,6 +484,11 @@ class MainActivity : FlutterActivity() {
             notificationPermissionResult?.success(null)
             notificationPermissionResult = null
         }
+    }
+
+    private suspend fun scheduleDeviceDataSync() {
+        ScreenTimeSyncWorker.scheduleIfEnrolled(applicationContext)
+        DeviceAppsSyncWorker.scheduleIfEnrolled(applicationContext)
     }
 
     override fun onDestroy() {

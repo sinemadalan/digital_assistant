@@ -28,7 +28,7 @@
   "permissions": "Permissions",
   "permissionsIntro": "Allow access so GiDA can keep your space safe.",
   "accessibilityService": "Accessibility Service",
-  "accessibilityDescription": "Detects harmful content on screen in real time.",
+  "accessibilityDescription": "Detects harmful content in apps monitored for risk analysis.",
   "usageAccess": "Usage Access",
   "usageDescription": "Tracks app screen time for healthy balance.",
   "notifications": "Notifications",

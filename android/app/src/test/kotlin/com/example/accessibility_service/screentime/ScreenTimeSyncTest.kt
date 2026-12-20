@@ -1,6 +1,6 @@
 package com.example.accessibility_service.screentime
 
-import com.example.accessibility_service.networking.ScreenTimeApiResult
+import com.example.accessibility_service.networking.DevicePostResult
 import java.time.Clock
 import java.time.LocalDate
 import java.time.ZoneId
@@ -19,7 +19,7 @@ class ScreenTimeSyncTest {
         var todayReads = 0
         var usageAvailable = true
         var revoked: String? = null
-        val results = ArrayDeque<ScreenTimeApiResult>()
+        val results = ArrayDeque<DevicePostResult>()
         val days get() = requests.map { LocalDate.parse(it.getString("day")) }
         fun midnight(day: LocalDate) = day.atStartOfDay(zone).toInstant().toEpochMilli()
 
@@ -39,7 +39,7 @@ class ScreenTimeSyncTest {
                 label = { "App" },
                 send = { _, body ->
                     requests.add(JSONObject(body))
-                    results.removeFirstOrNull() ?: ScreenTimeApiResult.Success(200)
+                    results.removeFirstOrNull() ?: DevicePostResult.Success(200)
                 },
                 revoke = { revoked = it },
                 save = { progress = it },
@@ -84,8 +84,8 @@ class ScreenTimeSyncTest {
         val f = Fixture()
         val yesterday = f.today.minusDays(1)
         f.progress = ScreenTimeProgress(lastSentDay = yesterday)
-        f.results.addAll(listOf(ScreenTimeApiResult.Timeout, ScreenTimeApiResult.NetworkError,
-            ScreenTimeApiResult.Retryable(503), ScreenTimeApiResult.Unauthorized))
+        f.results.addAll(listOf(DevicePostResult.Timeout, DevicePostResult.NetworkError,
+            DevicePostResult.Retryable(503), DevicePostResult.Unauthorized))
         repeat(3) { assertEquals(SyncOutcome.RETRY, f.run()) }
         assertEquals(SyncOutcome.COMPLETE, f.run())
         assertEquals("old", f.revoked)
@@ -101,7 +101,7 @@ class ScreenTimeSyncTest {
         val f = Fixture()
         val last = f.today.minusDays(2)
         f.progress = ScreenTimeProgress(lastSentDay = last)
-        f.results.addAll(listOf(ScreenTimeApiResult.Dropped(422), ScreenTimeApiResult.NetworkError))
+        f.results.addAll(listOf(DevicePostResult.Dropped(422), DevicePostResult.NetworkError))
         assertEquals(SyncOutcome.RETRY, f.run())
         assertEquals(last, f.progress.lastSentDay)
         assertEquals(last.plusDays(1), f.progress.finalizeFrom)
@@ -112,7 +112,7 @@ class ScreenTimeSyncTest {
     @Test fun firstFailedLiveSnapshotSurvivesMidnightAndIsFollowedByFinalTotals() = runTest {
         val f = Fixture()
         val yesterday = f.today
-        f.results.add(ScreenTimeApiResult.Unauthorized)
+        f.results.add(DevicePostResult.Unauthorized)
         f.run()
         f.today = yesterday.plusDays(1)
         f.run("fresh")
@@ -124,7 +124,7 @@ class ScreenTimeSyncTest {
 
     @Test fun sameDayRecoverySendsPendingThenTheLatestMeasurement() = runTest {
         val f = Fixture()
-        f.results.add(ScreenTimeApiResult.Timeout)
+        f.results.add(DevicePostResult.Timeout)
         assertEquals(SyncOutcome.RETRY, f.run())
         f.hour++
         assertEquals(SyncOutcome.COMPLETE, f.run())
@@ -137,7 +137,7 @@ class ScreenTimeSyncTest {
 
     @Test fun queuedSnapshotInLegacyZoneIsRecollectedForTheContractDay() = runTest {
         val legacy = Fixture()
-        legacy.results.add(ScreenTimeApiResult.NetworkError)
+        legacy.results.add(DevicePostResult.NetworkError)
         legacy.run()
         val upgraded = Fixture(ISTANBUL_ZONE)
         upgraded.today = legacy.today.plusDays(1)

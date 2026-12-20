@@ -8,26 +8,26 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class ScreenTimeApiClientTest {
+class DevicePostApiClientTest {
     @Test fun mapsHttpStatusesAndTransportFailures() = runTest {
         suspend fun result(transport: () -> Int) =
-            ScreenTimeApiClient(ScreenTimeHttpTransport { token, body ->
+            DevicePostApiClient(DevicePostTransport { token, body ->
                 assertEquals("device-token", token)
                 assertEquals("{}", body)
                 transport()
             }, Dispatchers.Unconfined).send("device-token", "{}")
 
         for (status in listOf(200, 201, 204, 299)) {
-            assertEquals(status, (result { status } as ScreenTimeApiResult.Success).statusCode)
+            assertEquals(status, (result { status } as DevicePostResult.Success).statusCode)
         }
-        assertEquals(ScreenTimeApiResult.Unauthorized, result { 401 })
+        assertEquals(DevicePostResult.Unauthorized, result { 401 })
         for (status in listOf(400, 403, 404, 422, 429)) {
-            assertEquals(status, (result { status } as ScreenTimeApiResult.Dropped).statusCode)
+            assertEquals(status, (result { status } as DevicePostResult.Dropped).statusCode)
         }
         for (status in listOf(500, 502, 503)) {
-            assertEquals(status, (result { status } as ScreenTimeApiResult.Retryable).statusCode)
+            assertEquals(status, (result { status } as DevicePostResult.Retryable).statusCode)
         }
-        assertTrue(result { throw SocketTimeoutException() } is ScreenTimeApiResult.Timeout)
-        assertTrue(result { throw IOException() } is ScreenTimeApiResult.NetworkError)
+        assertTrue(result { throw SocketTimeoutException() } is DevicePostResult.Timeout)
+        assertTrue(result { throw IOException() } is DevicePostResult.NetworkError)
     }
 }
