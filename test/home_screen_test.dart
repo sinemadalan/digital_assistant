@@ -180,32 +180,28 @@ void main() {
     expect(progress.value, closeTo(35 / 60, 0.001));
   });
 
-  testWidgets('Home opens notification permissions and the resource list', (
-    tester,
-  ) async {
-    final runtime = _PairedRuntime();
-    addTearDown(runtime.dispose);
-    await tester.pumpWidget(_app(runtime));
-    await tester.pumpAndSettle();
+  testWidgets(
+    'Home opens notification permissions and shows resources inline',
+    (tester) async {
+      final runtime = _PairedRuntime();
+      addTearDown(runtime.dispose);
+      await tester.pumpWidget(_app(runtime));
+      await tester.pumpAndSettle();
 
-    await tester.tap(find.byTooltip('Notification settings'));
-    await tester.pumpAndSettle();
-    expect(find.byType(PermissionsScreen), findsOneWidget);
-    await tester.tap(find.text('Skip'));
-    await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Notification settings'));
+      await tester.pumpAndSettle();
+      expect(find.byType(PermissionsScreen), findsOneWidget);
+      await tester.tap(find.text('Skip'));
+      await tester.pumpAndSettle();
 
-    final viewAll = find.text('View all');
-    await tester.ensureVisible(viewAll);
-    await tester.pumpAndSettle();
-    await tester.tap(viewAll);
-    await tester.pumpAndSettle();
-    final sheet = find.byType(BottomSheet);
-    expect(sheet, findsOneWidget);
-    expect(
-      find.descendant(of: sheet, matching: find.text('COMMON SENSE')),
-      findsOneWidget,
-    );
-  });
+      final resource = find.text('COMMON SENSE');
+      await tester.ensureVisible(resource);
+      await tester.pumpAndSettle();
+      expect(resource.hitTestable(), findsOneWidget);
+      expect(find.text('View all'), findsNothing);
+      expect(find.byType(BottomSheet), findsNothing);
+    },
+  );
 
   testWidgets('permissions are still reachable from the separate usage route', (
     tester,

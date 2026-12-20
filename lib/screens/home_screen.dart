@@ -51,36 +51,18 @@ class HomeScreen extends StatelessWidget {
                   colors: colors,
                   onTap: onOpenUsage,
                 ),
-                SizedBox(height: sectionGap - 8),
-                Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 8,
-                  children: [
-                    Semantics(
-                      header: true,
-                      child: Text(
-                        strings.helpfulResources,
-                        style: Theme.of(context).textTheme.titleMedium
-                            ?.copyWith(
-                              color: colors.foreground,
-                              fontWeight: FontWeight.w800,
-                            ),
-                      ),
+                SizedBox(height: sectionGap),
+                Semantics(
+                  header: true,
+                  child: Text(
+                    strings.helpfulResources,
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      color: colors.foreground,
+                      fontWeight: FontWeight.w800,
                     ),
-                    TextButton(
-                      onPressed: () => _showResources(context, colors),
-                      style: TextButton.styleFrom(
-                        foregroundColor: colors.accent,
-                        minimumSize: const Size(0, 44),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        padding: const EdgeInsets.symmetric(horizontal: 4),
-                      ),
-                      child: Text(strings.viewAll),
-                    ),
-                  ],
+                  ),
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(height: 12),
                 _ResourceCards(
                   colors: colors,
                   onTap: () => _openExampleLink(context),
@@ -88,39 +70,6 @@ class HomeScreen extends StatelessWidget {
               ],
             );
           },
-        ),
-      ),
-    );
-  }
-
-  Future<void> _showResources(BuildContext context, _HomeColors colors) async {
-    await showModalBottomSheet<void>(
-      context: context,
-      useSafeArea: true,
-      isScrollControlled: true,
-      showDragHandle: true,
-      backgroundColor: isDark ? gidaOnboardingNavy : const Color(0xFFF5F7F9),
-      builder: (sheetContext) => FractionallySizedBox(
-        heightFactor: 0.7,
-        child: SafeArea(
-          top: false,
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-            children: [
-              Text(
-                GidaLocalizations.of(sheetContext).helpfulResources,
-                style: Theme.of(
-                  sheetContext,
-                ).textTheme.titleLarge?.copyWith(color: colors.foreground),
-              ),
-              const SizedBox(height: 12),
-              _ResourceCards(
-                colors: colors,
-                onTap: () => _openExampleLink(sheetContext),
-                singleColumn: true,
-              ),
-            ],
-          ),
         ),
       ),
     );
@@ -469,15 +418,10 @@ class _LimitProgress extends StatelessWidget {
 }
 
 class _ResourceCards extends StatelessWidget {
-  const _ResourceCards({
-    required this.colors,
-    required this.onTap,
-    this.singleColumn = false,
-  });
+  const _ResourceCards({required this.colors, required this.onTap});
 
   final _HomeColors colors;
   final VoidCallback onTap;
-  final bool singleColumn;
 
   @override
   Widget build(BuildContext context) {
@@ -601,7 +545,6 @@ class _ResourceCards extends StatelessWidget {
         LayoutBuilder(
           builder: (context, constraints) {
             final sideBySide =
-                !singleColumn &&
                 constraints.maxWidth >= 320 &&
                 MediaQuery.textScalerOf(context).scale(16) <= 20;
             if (sideBySide) {
