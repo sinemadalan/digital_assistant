@@ -143,30 +143,51 @@ class GidaStatusPill extends StatelessWidget {
     required this.label,
     required this.background,
     required this.foreground,
+    this.icon,
+    this.borderColor,
     super.key,
   });
 
   final String label;
   final Color background;
   final Color foreground;
+  final IconData? icon;
+  final Color? borderColor;
 
   @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-    decoration: BoxDecoration(
-      color: background,
-      borderRadius: BorderRadius.circular(999),
-    ),
-    child: Text(
+  Widget build(BuildContext context) {
+    final text = Text(
       label,
       style: Theme.of(context).textTheme.labelSmall?.copyWith(
         color: foreground,
         fontWeight: FontWeight.w700,
       ),
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-    ),
-  );
+      maxLines: icon == null ? 1 : null,
+      overflow: icon == null ? TextOverflow.ellipsis : null,
+    );
+
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: 10,
+        vertical: icon == null ? 5 : 3,
+      ),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(999),
+        border: borderColor == null ? null : Border.all(color: borderColor!),
+      ),
+      child: icon == null
+          ? text
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, color: foreground, size: 14),
+                const SizedBox(width: 4),
+                Flexible(child: text),
+              ],
+            ),
+    );
+  }
 }
 
 class GidaSectionHeading extends StatelessWidget {
@@ -225,6 +246,7 @@ class GidaBottomNavigationBar extends StatelessWidget {
           color: isDark ? gidaOnboardingNavy : Colors.white,
           child: SafeArea(
             top: false,
+            minimum: const EdgeInsets.symmetric(horizontal: 18),
             child: Row(
               children: [
                 _NavigationItem(
@@ -233,7 +255,6 @@ class GidaBottomNavigationBar extends StatelessWidget {
                   label: strings.home,
                   isDark: isDark,
                   selected: selectedIndex == 0,
-                  highlight: !isDark && selectedIndex == 0,
                   onTap: () => onSelected(0),
                 ),
                 _NavigationItem(
@@ -261,7 +282,6 @@ class _NavigationItem extends StatelessWidget {
     required this.isDark,
     required this.selected,
     required this.onTap,
-    this.highlight = false,
   });
 
   final IconData icon;
@@ -269,7 +289,6 @@ class _NavigationItem extends StatelessWidget {
   final String label;
   final bool isDark;
   final bool selected;
-  final bool highlight;
   final VoidCallback onTap;
 
   @override
@@ -287,27 +306,25 @@ class _NavigationItem extends StatelessWidget {
           child: Stack(
             alignment: Alignment.topCenter,
             children: [
-              if (highlight)
-                Positioned.fill(
-                  child: Padding(
-                    padding: const EdgeInsetsDirectional.fromSTEB(17, 3, 7, 3),
-                    child: Ink(
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFDDF4F5),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                  ),
-                ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(6, 9, 6, 8),
+                padding: const EdgeInsets.fromLTRB(6, 9, 6, 9),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(
-                      selected ? selectedIcon : icon,
-                      color: color,
-                      size: 23,
+                    Ink(
+                      width: 64,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        color: selected && !isDark
+                            ? const Color(0xFFC9F8EF)
+                            : null,
+                        borderRadius: BorderRadius.circular(24),
+                      ),
+                      child: Icon(
+                        selected ? selectedIcon : icon,
+                        color: color,
+                        size: 22,
+                      ),
                     ),
                     const SizedBox(height: 3),
                     Text(

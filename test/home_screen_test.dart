@@ -26,11 +26,11 @@ void main() {
       isFalse,
     );
     expect(find.text('Protection is active'), findsOneWidget);
-    expect(find.text('5h 4m today'), findsOneWidget);
+    expect(find.text('5h 4m'), findsWidgets);
     expect(find.byType(LinearProgressIndicator), findsNothing);
     expect(find.text('Usage'), findsNothing);
 
-    final activity = find.text('App usage & limits');
+    final activity = find.text('Screen time');
     await tester.tap(activity);
     await tester.pumpAndSettle();
     expect(find.byType(UsageScreen), findsOneWidget);
@@ -46,6 +46,51 @@ void main() {
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
     expect(activity, findsOneWidget);
+  });
+
+  testWidgets('Home shows the three most used apps in descending order', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final runtime = _PairedRuntime()
+      ..todayUsage = const [
+        AppScreenTime(
+          packageName: 'example.fourth',
+          appName: 'Fourth app',
+          duration: Duration(seconds: 12),
+        ),
+        AppScreenTime(
+          packageName: 'example.second',
+          appName: 'Second app',
+          duration: Duration(minutes: 3, seconds: 25),
+        ),
+        AppScreenTime(
+          packageName: 'example.first',
+          appName: 'First app',
+          duration: Duration(minutes: 4, seconds: 52),
+        ),
+        AppScreenTime(
+          packageName: 'example.third',
+          appName: 'Third app',
+          duration: Duration(minutes: 2, seconds: 11),
+        ),
+      ];
+    addTearDown(runtime.dispose);
+
+    await tester.pumpWidget(_app(runtime));
+    await tester.pumpAndSettle();
+
+    final first = find.text('First app');
+    final second = find.text('Second app');
+    final third = find.text('Third app');
+    expect(tester.getTopLeft(first).dy, lessThan(tester.getTopLeft(second).dy));
+    expect(tester.getTopLeft(second).dy, lessThan(tester.getTopLeft(third).dy));
+    expect(find.text('Fourth app'), findsNothing);
+    expect(find.text('10m 40s'), findsOneWidget);
+    expect(find.text('4m 52s'), findsOneWidget);
+    expect(find.text('3m 25s'), findsOneWidget);
+    expect(find.text('2m 11s'), findsOneWidget);
   });
 
   testWidgets('usage shows seconds for short sessions in the chart and list', (
@@ -87,7 +132,7 @@ void main() {
 
     await tester.pumpWidget(_app(runtime));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('App usage & limits'));
+    await tester.tap(find.text('Screen time'));
     await tester.pumpAndSettle();
 
     expect(find.text('1m 45s'), findsOneWidget);
@@ -157,7 +202,7 @@ void main() {
     final sheet = find.byType(BottomSheet);
     expect(sheet, findsOneWidget);
     expect(
-      find.descendant(of: sheet, matching: find.text('WELLNESS')),
+      find.descendant(of: sheet, matching: find.text('COMMON SENSE')),
       findsOneWidget,
     );
   });
@@ -170,7 +215,12 @@ void main() {
 
     await tester.pumpWidget(_app(runtime));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('App usage & limits'));
+    expect(find.byIcon(Icons.gpp_bad), findsOneWidget);
+    expect(find.text('Permissions needed'), findsOneWidget);
+    expect(find.text('Allow access to stay safe.'), findsOneWidget);
+    final permissionsLink = tester.widget<Text>(find.text('Go to permissions'));
+    expect(permissionsLink.style?.decoration, TextDecoration.underline);
+    await tester.tap(find.text('Screen time'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Go to permissions'));
     await tester.pumpAndSettle();
@@ -179,7 +229,7 @@ void main() {
     await tester.tap(find.text('Skip'));
     await tester.pumpAndSettle();
     expect(find.byType(UsageScreen), findsNothing);
-    expect(find.text('App usage & limits'), findsOneWidget);
+    expect(find.text('Screen time'), findsOneWidget);
   });
 
   testWidgets('dark Home fits a narrow screen with large text and scrolls', (

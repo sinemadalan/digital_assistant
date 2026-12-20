@@ -281,7 +281,7 @@ void main() {
       );
       await tester.tap(find.text('Atla'));
       await tester.pumpAndSettle();
-      expect(find.text('Etkinlik'), findsOneWidget);
+      expect(find.text('Ekran süresi'), findsOneWidget);
       expect(
         tester.widget<GidaLogo>(find.byType(GidaLogo)).onDarkBackground,
         isTrue,
@@ -294,7 +294,7 @@ void main() {
       await tester.tap(find.text('Ana ekran'));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Uygulama kullanımı ve sınırlar'));
+      await tester.tap(find.text('Ekran süresi'));
       await tester.pumpAndSettle();
       expect(find.text('Uygulama kullanımı'), findsOneWidget);
       expect(find.byType(GidaBottomNavigationBar), findsNothing);

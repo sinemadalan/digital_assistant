@@ -7,10 +7,12 @@ class GidaOnboardingBackground extends CustomPainter {
   const GidaOnboardingBackground({
     required this.isDark,
     this.compactShield = false,
+    this.compactLightWaves = false,
   });
 
   final bool isDark;
   final bool compactShield;
+  final bool compactLightWaves;
 
   static const _bounds = Rect.fromLTWH(0, 0, 390, 844);
 
@@ -27,15 +29,18 @@ class GidaOnboardingBackground extends CustomPainter {
   }
 
   void _paintLight(Canvas canvas) {
-    canvas.drawRect(
-      _bounds,
-      Paint()
-        ..shader = const LinearGradient(
-          begin: Alignment(-0.65, -0.55),
-          end: Alignment.bottomRight,
-          colors: [Colors.white, Color(0xFFEDF3F7)],
-        ).createShader(_bounds),
-    );
+    final backdrop = Paint();
+    if (compactLightWaves) {
+      backdrop.color = const Color(0xFFF5F7F9);
+    } else {
+      backdrop.shader = const LinearGradient(
+        begin: Alignment(-0.65, -0.55),
+        end: Alignment.bottomRight,
+        colors: [Colors.white, Color(0xFFEDF3F7)],
+      ).createShader(_bounds);
+    }
+    canvas.drawRect(_bounds, backdrop);
+    if (compactLightWaves) canvas.scale(1, 0.75);
 
     final leftWave = Path()
       ..moveTo(0, 0)
@@ -52,7 +57,13 @@ class GidaOnboardingBackground extends CustomPainter {
       ..close();
     final paint = Paint();
 
-    canvas.drawPath(leftWave, paint..color = const Color(0x1D637A9D));
+    canvas.drawPath(
+      leftWave,
+      paint
+        ..color = compactLightWaves
+            ? const Color(0x10637A9D)
+            : const Color(0x1D637A9D),
+    );
     canvas.drawPath(rightWave, paint..color = const Color(0x2506BFB3));
 
     final innerLeftWave = Path()
@@ -69,8 +80,20 @@ class GidaOnboardingBackground extends CustomPainter {
       ..cubicTo(238, 72, 197, 73, 179, 0)
       ..close();
 
-    canvas.drawPath(innerLeftWave, paint..color = const Color(0x22637A9D));
-    canvas.drawPath(innerRightWave, paint..color = const Color(0x2206BFB3));
+    canvas.drawPath(
+      innerLeftWave,
+      paint
+        ..color = compactLightWaves
+            ? const Color(0x12637A9D)
+            : const Color(0x22637A9D),
+    );
+    canvas.drawPath(
+      innerRightWave,
+      paint
+        ..color = compactLightWaves
+            ? const Color(0x3506BFB3)
+            : const Color(0x2206BFB3),
+    );
   }
 
   void _paintDark(Canvas canvas) {
@@ -160,5 +183,6 @@ class GidaOnboardingBackground extends CustomPainter {
   @override
   bool shouldRepaint(GidaOnboardingBackground oldDelegate) =>
       oldDelegate.isDark != isDark ||
-      oldDelegate.compactShield != compactShield;
+      oldDelegate.compactShield != compactShield ||
+      oldDelegate.compactLightWaves != compactLightWaves;
 }

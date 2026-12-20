@@ -151,6 +151,7 @@ class _GidaShellState extends State<GidaShell> {
 
   Widget _buildDashboard(Brightness brightness) {
     final isDark = brightness == Brightness.dark;
+    final isHome = _selectedTab == 0;
     final iconBrightness = isDark ? Brightness.light : Brightness.dark;
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
@@ -166,7 +167,8 @@ class _GidaShellState extends State<GidaShell> {
         body: CustomPaint(
           painter: GidaOnboardingBackground(
             isDark: isDark,
-            compactShield: _selectedTab == 0,
+            compactShield: isHome,
+            compactLightWaves: isHome,
           ),
           child: SafeArea(
             bottom: false,
@@ -174,9 +176,7 @@ class _GidaShellState extends State<GidaShell> {
               children: [
                 _DashboardHeader(
                   isDark: isDark,
-                  onOpenNotifications: _selectedTab == 0
-                      ? _openPermissions
-                      : null,
+                  onOpenNotifications: isHome ? _openPermissions : null,
                   notificationsNeedPermission:
                       !widget.runtime.notificationAllowed,
                 ),
@@ -186,7 +186,7 @@ class _GidaShellState extends State<GidaShell> {
                     reverseDuration: const Duration(milliseconds: 160),
                     switchInCurve: Curves.easeOutCubic,
                     switchOutCurve: Curves.easeInCubic,
-                    child: _selectedTab == 0
+                    child: isHome
                         ? HomeScreen(
                             key: const ValueKey('home'),
                             runtime: widget.runtime,
@@ -232,21 +232,11 @@ class _DashboardHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
-    decoration: isDark && onOpenNotifications == null
+    decoration: isDark || onOpenNotifications != null
         ? const BoxDecoration()
-        : BoxDecoration(
-            color: isDark
-                ? null
-                : onOpenNotifications == null
-                ? const Color(0xD9FFFFFF)
-                : const Color(0xECFFFFFF),
-            border: Border(
-              bottom: BorderSide(
-                color: isDark
-                    ? const Color(0x406687AC)
-                    : const Color(0xFFD5DCE5),
-              ),
-            ),
+        : const BoxDecoration(
+            color: Color(0xD9FFFFFF),
+            border: Border(bottom: BorderSide(color: Color(0xFFD5DCE5))),
           ),
     child: Center(
       child: ConstrainedBox(
@@ -255,7 +245,7 @@ class _DashboardHeader extends StatelessWidget {
           height: isDark ? 60 : 66,
           width: double.infinity,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
+            padding: const EdgeInsets.symmetric(horizontal: 18),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
@@ -269,12 +259,23 @@ class _DashboardHeader extends StatelessWidget {
                     tooltip: GidaLocalizations.of(context).notificationSettings,
                     onPressed: onOpenNotifications,
                     color: isDark ? Colors.white : gidaOnboardingNavy,
+                    style: IconButton.styleFrom(
+                      backgroundColor: isDark
+                          ? const Color(0xFF233E58)
+                          : Colors.white,
+                      side: BorderSide(
+                        color: isDark
+                            ? const Color(0xFF355570)
+                            : const Color(0xFFE8EEF3),
+                      ),
+                    ),
                     icon: Badge(
-                      isLabelVisible: isDark && notificationsNeedPermission,
-                      backgroundColor: const Color(0xFF34B9EA),
+                      isLabelVisible: notificationsNeedPermission,
+                      backgroundColor: gidaOnboardingTeal,
+                      smallSize: 8,
                       child: const Icon(
                         Icons.notifications_none_rounded,
-                        size: 25,
+                        size: 23,
                       ),
                     ),
                   ),
