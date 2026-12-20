@@ -50,8 +50,8 @@ class WelcomeScreen extends StatelessWidget {
                   builder: (context, constraints) {
                     final height = constraints.maxHeight;
                     final logoWidth = math.min(
-                      constraints.maxWidth * 0.44,
-                      height * 0.34 * GidaLogo.aspectRatio,
+                      constraints.maxWidth * 0.39,
+                      height * 0.30 * GidaLogo.aspectRatio,
                     );
 
                     return CustomScrollView(

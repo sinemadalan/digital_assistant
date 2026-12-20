@@ -77,7 +77,7 @@ class _UsageScreenState extends State<UsageScreen> {
                                 style: Theme.of(context).textTheme.headlineLarge
                                     ?.copyWith(
                                       color: colors.foreground,
-                                      fontSize: 30,
+                                      fontSize: 24,
                                       fontWeight: FontWeight.w800,
                                       height: 1.1,
                                     ),
