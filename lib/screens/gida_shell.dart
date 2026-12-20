@@ -168,7 +168,7 @@ class _GidaShellState extends State<GidaShell> {
           painter: GidaOnboardingBackground(
             isDark: isDark,
             compactShield: isHome,
-            compactLightWaves: isHome,
+            compactLightWaves: true,
           ),
           child: SafeArea(
             bottom: false,
@@ -231,56 +231,44 @@ class _DashboardHeader extends StatelessWidget {
   final bool notificationsNeedPermission;
 
   @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: isDark || onOpenNotifications != null
-        ? const BoxDecoration()
-        : const BoxDecoration(
-            color: Color(0xD9FFFFFF),
-            border: Border(bottom: BorderSide(color: Color(0xFFD5DCE5))),
-          ),
-    child: Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 430),
-        child: SizedBox(
-          height: isDark ? 60 : 66,
-          width: double.infinity,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 18),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                GidaLogo(
-                  width: 100,
-                  horizontal: true,
-                  onDarkBackground: isDark,
-                ),
-                if (onOpenNotifications != null)
-                  IconButton(
-                    tooltip: GidaLocalizations.of(context).notificationSettings,
-                    onPressed: onOpenNotifications,
-                    color: isDark ? Colors.white : gidaOnboardingNavy,
-                    style: IconButton.styleFrom(
-                      backgroundColor: isDark
-                          ? const Color(0xFF233E58)
-                          : Colors.white,
-                      side: BorderSide(
-                        color: isDark
-                            ? const Color(0xFF355570)
-                            : const Color(0xFFE8EEF3),
-                      ),
-                    ),
-                    icon: Badge(
-                      isLabelVisible: notificationsNeedPermission,
-                      backgroundColor: gidaOnboardingTeal,
-                      smallSize: 8,
-                      child: const Icon(
-                        Icons.notifications_none_rounded,
-                        size: 23,
-                      ),
+  Widget build(BuildContext context) => Center(
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 430),
+      child: SizedBox(
+        height: isDark ? 60 : 66,
+        width: double.infinity,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 18),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              GidaLogo(width: 100, horizontal: true, onDarkBackground: isDark),
+              if (onOpenNotifications != null)
+                IconButton(
+                  tooltip: GidaLocalizations.of(context).notificationSettings,
+                  onPressed: onOpenNotifications,
+                  color: isDark ? Colors.white : gidaOnboardingNavy,
+                  style: IconButton.styleFrom(
+                    backgroundColor: isDark
+                        ? const Color(0xFF233E58)
+                        : Colors.white,
+                    side: BorderSide(
+                      color: isDark
+                          ? const Color(0xFF355570)
+                          : const Color(0xFFE8EEF3),
                     ),
                   ),
-              ],
-            ),
+                  icon: Badge(
+                    isLabelVisible: notificationsNeedPermission,
+                    backgroundColor: gidaOnboardingTeal,
+                    smallSize: 8,
+                    child: const Icon(
+                      Icons.notifications_none_rounded,
+                      size: 23,
+                    ),
+                  ),
+                ),
+            ],
           ),
         ),
       ),

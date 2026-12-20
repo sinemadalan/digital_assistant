@@ -26,8 +26,8 @@ void main() {
       expect(find.text('Paired phone'), findsOneWidget);
       expect(find.text('Example parent'), findsOneWidget);
       expect(find.text('Parent link pending'), findsOneWidget);
-      expect(find.text('Example'), findsOneWidget);
-      expect(find.text('Example teacher 1, Example teacher 2'), findsOneWidget);
+      expect(find.text('Pending'), findsOneWidget);
+      expect(find.text('2 example teachers'), findsOneWidget);
 
       await tester.tap(find.text('Linked Teachers'));
       await tester.pumpAndSettle();

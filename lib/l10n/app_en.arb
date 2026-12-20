@@ -49,14 +49,14 @@
   "home": "Home",
   "settings": "Settings",
   "settingsIntro": "Manage your app preferences and settings.",
-  "appPreferences": "App Preferences",
+  "appPreferences": "APP PREFERENCES",
   "theme": "Theme",
   "themeDescription": "Light or Dark mode",
   "themeLight": "Light",
   "themeDark": "Dark",
   "language": "Language",
   "languageDescription": "Choose app language",
-  "profileConnections": "Profile & Connections",
+  "profileConnections": "PROFILE & CONNECTIONS",
   "activity": "Activity",
   "helpfulResources": "Helpful resources",
   "viewAll": "View all",
@@ -100,8 +100,14 @@
   "usageUnavailableDescription": "Turn on Usage Access in Permissions so GiDA can track your daily and weekly app time and limits.",
   "openUsagePermissions": "Go to permissions",
   "linkedTeachers": "Linked Teachers",
+  "exampleTeacherCount": "{count, plural, one{1 example teacher} other{{count} example teachers}}",
+  "@exampleTeacherCount": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
   "active": "Active",
-  "placeholderStatus": "Example",
+  "parentLinkStatus": "Pending",
   "devicePlatform": "Android • GiDA v1.0",
   "placeholderParentName": "Example parent",
   "placeholderParentDescription": "Parent link pending",

@@ -76,9 +76,11 @@ class SettingsScreen extends StatelessWidget {
     final textTheme = Theme.of(context).textTheme;
     final colors = _SettingsColors(brightness == Brightness.dark);
     final locale = Locale(Localizations.localeOf(context).languageCode);
-    const sectionPadding = EdgeInsets.symmetric(horizontal: 13, vertical: 6);
-    final sectionStyle = textTheme.titleMedium?.copyWith(
-      color: colors.isDark ? colors.secondary : colors.foreground,
+    const sectionPadding = EdgeInsets.symmetric(horizontal: 14);
+    final sectionStyle = textTheme.labelLarge?.copyWith(
+      color: colors.secondary,
+      fontSize: 13,
+      letterSpacing: 0.35,
     );
     final teacherNames = [
       (strings.placeholderTeacherOne, strings.placeholderTeacherOneDescription),
@@ -91,7 +93,7 @@ class SettingsScreen extends StatelessWidget {
         constraints: const BoxConstraints(maxWidth: 430),
         child: ListView(
           key: const PageStorageKey('gida-settings'),
-          padding: const EdgeInsets.fromLTRB(20, 15, 20, 16),
+          padding: const EdgeInsets.fromLTRB(18, 10, 18, 20),
           children: [
             Semantics(
               header: true,
@@ -103,22 +105,25 @@ class SettingsScreen extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(height: 5),
+            const SizedBox(height: 4),
             Text(
               strings.settingsIntro,
               style: textTheme.bodyMedium?.copyWith(color: colors.secondary),
             ),
-            const SizedBox(height: 15),
+            const SizedBox(height: 20),
             Semantics(
               header: true,
-              child: Text(strings.appPreferences, style: sectionStyle),
+              child: Padding(
+                padding: const EdgeInsetsDirectional.only(start: 4),
+                child: Text(strings.appPreferences, style: sectionStyle),
+              ),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             GidaSurfaceCard(
               radius: 18,
               padding: sectionPadding,
               color: colors.card,
-              border: colors.isDark ? Border.all(color: colors.outline) : null,
+              border: Border.all(color: colors.outline),
               shadow: !colors.isDark,
               child: Column(
                 children: [
@@ -149,14 +154,16 @@ class SettingsScreen extends StatelessWidget {
                           : Colors.white,
                     ),
                   ),
-                  Divider(height: 1, color: colors.divider),
+                  Divider(height: 1, indent: 50, color: colors.divider),
                   _SettingsRow(
                     colors: colors,
                     icon: Icons.translate_rounded,
+                    iconColor: colors.languageIcon,
                     coolBadge: true,
                     title: strings.language,
                     description: strings.languageDescription,
                     trailing: _SettingsSelector<Locale>(
+                      minOptionWidth: 38,
                       segments: const [
                         ButtonSegment(
                           value: Locale('tr'),
@@ -174,7 +181,7 @@ class SettingsScreen extends StatelessWidget {
                       colors: colors,
                       selectedBackground: colors.isDark
                           ? gidaOnboardingTeal
-                          : const Color(0xFF007F78),
+                          : const Color(0xFF008379),
                       selectedForeground: colors.isDark
                           ? gidaOnboardingNavy
                           : Colors.white,
@@ -183,25 +190,26 @@ class SettingsScreen extends StatelessWidget {
                 ],
               ),
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 22),
             Semantics(
               header: true,
-              child: Text(strings.profileConnections, style: sectionStyle),
+              child: Padding(
+                padding: const EdgeInsetsDirectional.only(start: 4),
+                child: Text(strings.profileConnections, style: sectionStyle),
+              ),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             GidaSurfaceCard(
               radius: 18,
               padding: sectionPadding,
               color: colors.card,
-              border: colors.isDark ? Border.all(color: colors.outline) : null,
+              border: Border.all(color: colors.outline),
               shadow: !colors.isDark,
               child: Column(
                 children: [
                   _SettingsRow(
                     colors: colors,
                     icon: Icons.phone_android_rounded,
-                    verticalPadding: 6,
-                    descriptionSpacing: 5,
                     title: displayName == null || displayName.isEmpty
                         ? strings.unknownPhoneName
                         : displayName,
@@ -212,29 +220,27 @@ class SettingsScreen extends StatelessWidget {
                       foreground: colors.activeText,
                     ),
                   ),
-                  Divider(height: 1, color: colors.divider),
+                  Divider(height: 1, indent: 50, color: colors.divider),
                   _SettingsRow(
                     colors: colors,
-                    icon: Icons.people_alt_rounded,
-                    verticalPadding: 6,
-                    descriptionSpacing: 5,
+                    icon: Icons.group_outlined,
                     title: strings.placeholderParentName,
                     description: strings.placeholderParentDescription,
                     trailing: GidaStatusPill(
-                      label: strings.placeholderStatus,
-                      background: colors.sampleBadge,
-                      foreground: colors.sampleText,
+                      label: strings.parentLinkStatus,
+                      background: colors.pendingBadge,
+                      foreground: colors.pendingText,
                     ),
                   ),
-                  Divider(height: 1, color: colors.divider),
+                  Divider(height: 1, indent: 50, color: colors.divider),
                   ListTileTheme.merge(
                     minVerticalPadding: 0,
                     child: ExpansionTile(
                       key: const PageStorageKey('gida-settings-teachers'),
                       tilePadding: EdgeInsets.zero,
                       childrenPadding: const EdgeInsetsDirectional.only(
-                        start: 46,
-                        bottom: 8,
+                        start: 50,
+                        bottom: 12,
                       ),
                       shape: const Border(),
                       collapsedShape: const Border(),
@@ -245,12 +251,10 @@ class SettingsScreen extends StatelessWidget {
                         colors: colors,
                         icon: Icons.school_outlined,
                         coolBadge: true,
-                        verticalPadding: 6,
-                        descriptionSpacing: 5,
                         title: strings.linkedTeachers,
-                        description: teacherNames
-                            .map((teacher) => teacher.$1)
-                            .join(', '),
+                        description: strings.exampleTeacherCount(
+                          teacherNames.length,
+                        ),
                       ),
                       children: [
                         for (final (name, details) in teacherNames)
@@ -280,7 +284,7 @@ class SettingsScreen extends StatelessWidget {
                 ],
               ),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 24),
             FilledButton.icon(
               onPressed: onRevoke == null
                   ? null
@@ -288,19 +292,20 @@ class SettingsScreen extends StatelessWidget {
               icon: const Icon(Icons.link_off_rounded, size: 19),
               label: Text(strings.revokeAccess, textAlign: TextAlign.center),
               style: FilledButton.styleFrom(
-                backgroundColor: _SettingsColors.revoke,
-                foregroundColor: Colors.white,
+                backgroundColor: colors.revokeSurface,
+                foregroundColor: colors.revokeText,
                 disabledBackgroundColor: colors.card,
                 disabledForegroundColor: colors.secondary,
-                minimumSize: const Size(0, 46),
+                side: BorderSide(color: colors.revokeOutline),
+                minimumSize: const Size(0, 50),
                 padding: const EdgeInsets.symmetric(
                   horizontal: 14,
                   vertical: 10,
                 ),
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(16),
                 ),
-                textStyle: textTheme.titleMedium,
+                textStyle: textTheme.titleMedium?.copyWith(fontSize: 15),
               ),
             ),
           ],
@@ -318,6 +323,7 @@ class _SettingsSelector<T> extends StatelessWidget {
     required this.colors,
     required this.selectedBackground,
     required this.selectedForeground,
+    this.minOptionWidth = 46,
   });
 
   final List<ButtonSegment<T>> segments;
@@ -326,19 +332,20 @@ class _SettingsSelector<T> extends StatelessWidget {
   final _SettingsColors colors;
   final Color selectedBackground;
   final Color selectedForeground;
+  final double minOptionWidth;
 
   @override
   Widget build(BuildContext context) => IntrinsicWidth(
     child: Stack(
       children: [
         Positioned.fill(
-          top: 9,
-          bottom: 9,
+          top: 7,
+          bottom: 7,
           child: DecoratedBox(
             decoration: BoxDecoration(
               color: colors.selector,
               border: Border.all(color: colors.outline),
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(11),
             ),
           ),
         ),
@@ -366,14 +373,17 @@ class _SettingsSelector<T> extends StatelessWidget {
           if (!isSelected) onChanged(segment.value);
         },
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 10),
           child: Ink(
             decoration: BoxDecoration(
               color: isSelected ? selectedBackground : Colors.transparent,
-              borderRadius: BorderRadius.circular(6),
+              borderRadius: BorderRadius.circular(8),
             ),
             child: Container(
-              constraints: const BoxConstraints(minWidth: 42, minHeight: 24),
+              constraints: BoxConstraints(
+                minWidth: minOptionWidth,
+                minHeight: 26,
+              ),
               alignment: Alignment.center,
               padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
               child: DefaultTextStyle.merge(
@@ -400,21 +410,19 @@ class _SettingsRow extends StatelessWidget {
     required this.title,
     required this.description,
     this.icon,
+    this.iconColor,
     this.badge,
     this.coolBadge = false,
-    this.verticalPadding = 2,
-    this.descriptionSpacing = 3,
     this.trailing,
   }) : assert((icon == null) != (badge == null));
 
   final _SettingsColors colors;
   final IconData? icon;
+  final Color? iconColor;
   final Widget? badge;
   final String title;
   final String description;
   final bool coolBadge;
-  final double verticalPadding;
-  final double descriptionSpacing;
   final Widget? trailing;
 
   @override
@@ -426,11 +434,11 @@ class _SettingsRow extends StatelessWidget {
             GidaIconBadge(
               icon: icon!,
               background: coolBadge ? colors.coolBadge : colors.tealBadge,
-              foreground: coolBadge ? colors.coolIcon : colors.tealIcon,
-              size: 36,
+              foreground: iconColor ?? colors.foreground,
+              size: 38,
               iconSize: 20,
             ),
-        const SizedBox(width: 16),
+        const SizedBox(width: 12),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -442,10 +450,14 @@ class _SettingsRow extends StatelessWidget {
                   height: 1.23,
                 ),
               ),
-              SizedBox(height: descriptionSpacing),
+              const SizedBox(height: 3),
               Text(
                 description,
-                style: textTheme.bodySmall?.copyWith(color: colors.secondary),
+                style: textTheme.bodySmall?.copyWith(
+                  color: colors.secondary,
+                  fontSize: 13,
+                  height: 1.3,
+                ),
               ),
             ],
           ),
@@ -453,34 +465,42 @@ class _SettingsRow extends StatelessWidget {
       ],
     );
 
-    return Padding(
-      padding: EdgeInsets.symmetric(vertical: verticalPadding),
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 68),
       child: LayoutBuilder(
         builder: (context, constraints) {
           final action = trailing;
-          if (action == null) return heading;
+          if (action == null) {
+            return Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: heading,
+            );
+          }
           final stackAction =
               constraints.maxWidth < 245 ||
               MediaQuery.textScalerOf(context).scale(16) > 21;
 
-          return stackAction
-              ? Column(
-                  children: [
-                    heading,
-                    const SizedBox(height: 4),
-                    Align(
-                      alignment: AlignmentDirectional.centerEnd,
-                      child: action,
-                    ),
-                  ],
-                )
-              : Row(
-                  children: [
-                    Expanded(child: heading),
-                    const SizedBox(width: 8),
-                    action,
-                  ],
-                );
+          return Padding(
+            padding: EdgeInsets.symmetric(vertical: stackAction ? 12 : 9),
+            child: stackAction
+                ? Column(
+                    children: [
+                      heading,
+                      const SizedBox(height: 4),
+                      Align(
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: action,
+                      ),
+                    ],
+                  )
+                : Row(
+                    children: [
+                      Expanded(child: heading),
+                      const SizedBox(width: 8),
+                      action,
+                    ],
+                  ),
+          );
         },
       ),
     );
@@ -496,13 +516,13 @@ class _ThemeIconBadge extends StatelessWidget {
   Widget build(BuildContext context) => DecoratedBox(
     decoration: BoxDecoration(color: colors.tealBadge, shape: BoxShape.circle),
     child: SizedBox.square(
-      dimension: 36,
+      dimension: 38,
       child: Center(
         child: CustomPaint(
           size: const Size.square(21),
           painter: _ThemeIconPainter(
             isDark: colors.isDark,
-            color: colors.tealIcon,
+            color: colors.themeIcon,
           ),
         ),
       ),
@@ -593,23 +613,29 @@ class _SettingsColors {
   Color get card => isDark ? const Color(0xD6192F4D) : Colors.white;
   Color get dialog => isDark ? const Color(0xFF192F4D) : Colors.white;
   Color get outline =>
-      isDark ? const Color(0x756687AC) : const Color(0xFFD5DCE5);
+      isDark ? const Color(0x756687AC) : const Color(0xFFE1EAF3);
   Color get divider =>
       isDark ? const Color(0x496687AC) : const Color(0xFFE7ECF2);
   Color get selector =>
-      isDark ? const Color(0x2C11223D) : const Color(0xFFF1F4F8);
+      isDark ? const Color(0xFF152640) : const Color(0xFFEFF4F9);
   Color get tealBadge =>
-      isDark ? const Color(0x4535C6CC) : const Color(0xFFDDF4F5);
-  Color get tealIcon => isDark ? gidaOnboardingTeal : gidaOnboardingNavy;
+      isDark ? const Color(0x4535C6CC) : const Color(0xFFEAF9F6);
+  Color get themeIcon => isDark ? gidaOnboardingTeal : const Color(0xFF007D74);
   Color get coolBadge =>
-      isDark ? const Color(0x454988B6) : const Color(0xFFDAEDFA);
-  Color get coolIcon => isDark ? const Color(0xFF9AC0DE) : gidaOnboardingNavy;
+      isDark ? const Color(0x454988B6) : const Color(0xFFEAF3FD);
+  Color get languageIcon =>
+      isDark ? const Color(0xFFA8CFFF) : const Color(0xFF225EDF);
   Color get activeBadge =>
       isDark ? const Color(0xFF155347) : const Color(0xFFDDF6E5);
   Color get activeText =>
       isDark ? const Color(0xFF97E9CB) : const Color(0xFF176D3F);
-  Color get sampleBadge =>
-      isDark ? const Color(0xFF175067) : const Color(0xFFE9EEF5);
-  Color get sampleText =>
-      isDark ? const Color(0xFF9EDFE4) : const Color(0xFF435877);
+  Color get pendingBadge =>
+      isDark ? const Color(0xFF29415F) : const Color(0xFFEEF3F8);
+  Color get pendingText =>
+      isDark ? const Color(0xFFC0CFE4) : const Color(0xFF526580);
+  Color get revokeSurface =>
+      isDark ? const Color(0xFF392738) : const Color(0xFFFFF1F1);
+  Color get revokeOutline =>
+      isDark ? const Color(0xFF8F505D) : const Color(0xFFFFBFC2);
+  Color get revokeText => isDark ? const Color(0xFFFFADB1) : revoke;
 }
