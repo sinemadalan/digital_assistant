@@ -9,7 +9,9 @@ class ScreenshotUploadCoordinator(
     private val tokenStore: NativeTokenStore,
     private val queue: ScreenshotQueue,
     private val apiClient: ScreenshotApiClient,
-    private val logger: (String) -> Unit = { Log.i(TAG, it) }
+    /** Browser images match the legacy Dart uploader: 404 is treated as a permanent failure. */
+    private val discardNotFound: Boolean = false,
+    private val logger: (String) -> Unit = { Log.i(TAG, it) },
 ) {
     private val uploadMutex = Mutex()
 
@@ -50,8 +52,13 @@ class ScreenshotUploadCoordinator(
                     return
                 }
                 is ScreenshotUploadResult.NotFound -> {
-                    logger("Endpoint returned 404 (not implemented yet). Retaining screenshot ${screenshot.id} on disk for ADB inspection and halting uploads")
-                    return
+                    if (discardNotFound) {
+                        logger("Endpoint returned 404 for ${screenshot.id}; discarding browser image")
+                        queue.acknowledge(screenshot.id)
+                    } else {
+                        logger("Endpoint returned 404 (not implemented yet). Retaining screenshot ${screenshot.id} on disk for ADB inspection and halting uploads")
+                        return
+                    }
                 }
                 is ScreenshotUploadResult.ServerError -> {
                     logger("Retryable ServerError (HTTP ${result.statusCode}) uploading screenshot ${screenshot.id}, halting until next trigger")
@@ -66,7 +73,7 @@ class ScreenshotUploadCoordinator(
                     return
                 }
                 is ScreenshotUploadResult.OtherHttpError -> {
-                    if (result.statusCode == 404) {
+                    if (result.statusCode == 404 && !discardNotFound) {
                         logger("Endpoint returned 404. Retaining screenshot ${screenshot.id} on disk for ADB inspection and halting uploads")
                         return
                     }

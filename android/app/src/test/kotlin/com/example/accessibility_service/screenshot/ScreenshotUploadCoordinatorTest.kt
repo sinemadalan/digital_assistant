@@ -94,6 +94,21 @@ class ScreenshotUploadCoordinatorTest {
     }
 
     @Test
+    fun browserNotFoundDiscardsImageWhenConfigured() = runTest {
+        val store = newStore()
+        store.installFreshToken("valid-token")
+        val queue = FakeScreenshotQueue(QueuedScreenshot("id1", File("test.jpg"), "com.android.chrome"))
+        val client = FakeScreenshotApiClient(ScreenshotUploadResult.NotFound)
+        val coordinator = ScreenshotUploadCoordinator(store, queue, client, discardNotFound = true) { }
+
+        coordinator.requestUpload()
+
+        assertEquals(1, client.uploadCalls)
+        assertEquals(1, queue.acknowledgeCalls)
+        assertEquals("id1", queue.lastAcknowledgedId)
+    }
+
+    @Test
     fun otherHttpError404HaltsWithoutAcknowledging() = runTest {
         val store = newStore()
         store.installFreshToken("valid-token")

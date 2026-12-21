@@ -33,7 +33,8 @@ class MultipartScreenshotApiClient(
     private val endpointPath: String = "/v1/captures/screenshot",
     private val connectionFactory: (URL) -> HttpURLConnection = { url ->
         url.openConnection() as HttpURLConnection
-    }
+    },
+    private val packageFieldName: String = "packageName",
 ) : ScreenshotApiClient {
 
     override suspend fun uploadScreenshot(token: String, screenshot: QueuedScreenshot): ScreenshotUploadResult {
@@ -52,8 +53,8 @@ class MultipartScreenshotApiClient(
                 connection.setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
 
                 connection.outputStream.use { output ->
-                    // Add package name part
-                    writeFormField(output, boundary, "packageName", screenshot.packageName)
+                    // Add package name part (browser uploads keep the legacy package_name field)
+                    writeFormField(output, boundary, packageFieldName, screenshot.packageName)
                     
                     // Add file part
                     writeFileField(output, boundary, "screenshot", screenshot.file.name, "image/jpeg", screenshot.file)

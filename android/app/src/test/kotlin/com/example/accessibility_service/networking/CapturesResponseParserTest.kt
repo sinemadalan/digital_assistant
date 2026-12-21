@@ -17,7 +17,7 @@ class CapturesResponseParserTest {
     }
 
     @Test
-    fun acceptsOnlyBatchesWhoseEventsAreExactlyAccountedFor() {
+    fun parsesFullyAccountedBatches() {
         assertEquals(30, CapturesResponseParser.parse(validResponse(30, 0), 30).accepted)
         assertEquals(2, CapturesResponseParser.parse(validResponse(28, 2), 30).skipped)
         assertEquals(30, CapturesResponseParser.parse(validResponse(0, 30), 30).skipped)
@@ -25,7 +25,7 @@ class CapturesResponseParserTest {
     }
 
     @Test
-    fun preservesCommandsAsRawJsonWithoutExecutingThem() {
+    fun preservesCommandsAsRawJsonForTheInterpreter() {
         val response = CapturesResponseParser.parse(
             validResponse(commands = "[{\"type\":\"noop\"}, \"later\"]"),
             sentEventCount = 1,
@@ -109,24 +109,17 @@ class CapturesResponseParserTest {
     }
 
     @Test
-    fun rejectsPartiallyAccountedBatches() {
-        assertInvalid(validResponse(accepted = 20, skipped = 2), sentCount = 30)
-        assertInvalid(validResponse(accepted = 29, skipped = 0), sentCount = 30)
-        assertInvalid(validResponse(accepted = 0, skipped = 0), sentCount = 1)
-    }
+    fun acceptsPartialAndOverAccountedCountsForCoordinatorQuarantine() {
+        val partial = CapturesResponseParser.parse(validResponse(accepted = 29, skipped = 0), 30)
+        assertEquals(29, partial.accepted)
+        assertEquals(0, partial.skipped)
 
-    @Test
-    fun rejectsOverAccountedBatches() {
-        assertInvalid(validResponse(accepted = 31, skipped = 0), sentCount = 30)
-        assertInvalid(validResponse(accepted = 29, skipped = 2), sentCount = 30)
-    }
+        val skipped = CapturesResponseParser.parse(validResponse(accepted = 28, skipped = 2), 30)
+        assertEquals(28, skipped.accepted)
+        assertEquals(2, skipped.skipped)
 
-    @Test
-    fun countAdditionCannotOverflowIntoAFalseMatch() {
-        assertInvalid(
-            validResponse(accepted = Int.MAX_VALUE, skipped = Int.MAX_VALUE),
-            sentCount = -2,
-        )
+        val overAccounted = CapturesResponseParser.parse(validResponse(accepted = 31, skipped = 0), 30)
+        assertEquals(31, overAccounted.accepted)
     }
 
     @Test

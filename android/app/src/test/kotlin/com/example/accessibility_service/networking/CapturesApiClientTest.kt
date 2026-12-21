@@ -56,15 +56,17 @@ class CapturesApiClientTest {
     }
 
     @Test
-    fun classifiesMalformedOrPartiallyAccountedTwoHundredBodyAsInvalidResponse() = runTest {
+    fun classifiesMalformedTwoHundredBodyAsInvalidResponseAndPartialCountsAsSuccess() = runTest {
         assertTrue(
             client(FakeTransport(CapturesHttpResponse(200, "<html>ok</html>")))
                 .sendCaptures("token", listOf(sampleCapture())) is CapturesApiResult.InvalidResponse,
         )
-        assertTrue(
-            client(FakeTransport(CapturesHttpResponse(200, validResponse(20, 2))))
-                .sendCaptures("token", List(30) { sampleCapture(it) }) is CapturesApiResult.InvalidResponse,
-        )
+        val partial = client(FakeTransport(CapturesHttpResponse(200, validResponse(20, 2))))
+            .sendCaptures("token", List(30) { sampleCapture(it) })
+        assertTrue(partial is CapturesApiResult.Success)
+        val success = partial as CapturesApiResult.Success
+        assertEquals(20, success.response.accepted)
+        assertEquals(2, success.response.skipped)
     }
 
     @Test

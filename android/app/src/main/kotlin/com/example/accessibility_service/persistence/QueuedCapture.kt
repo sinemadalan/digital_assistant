@@ -13,6 +13,8 @@ data class QueuedCapture(
     val isSupportedEventType: Boolean,
     val rootPackageName: String? = null,
     val windowBoundsInScreen: BoundsInScreen? = null,
+    /** Null/absent means the social-app payload; "web" selects the browser payload contract. */
+    val sourceType: String? = null,
 )
 
 data class QueuedCaptureNode(

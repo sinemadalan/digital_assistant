@@ -5,7 +5,6 @@ import 'package:flutter/widgets.dart';
 import 'gida_strings.dart';
 
 import '../legacy/Util/accessibility_service_manager.dart';
-import '../legacy/models/captured_content.dart';
 import '../legacy/services/accessibility_service.dart';
 import '../legacy/services/content_sender.dart';
 import '../legacy/services/screen_time_service.dart';
@@ -23,17 +22,15 @@ class GidaRuntime extends ChangeNotifier with WidgetsBindingObserver {
   GidaRuntime() {
     WidgetsBinding.instance.addObserver(this);
     sender.onStateChanged = notifyListeners;
+    // Browser captures, screenshots and block commands are handled natively by
+    // CaptureAccessibilityService. Flutter only performs enrollment/health/auth.
     sender.onUnauthorized = _handleUnauthorized;
-    sender.onBlockCommand = (url, reason) async {
-      await _accessibility.blockSite(url: url, reason: reason);
-    };
   }
 
   final AccessibilityService _accessibility = AccessibilityService();
   final ScreenTimeService _screenTime = const ScreenTimeService();
   final ContentSender sender = ContentSender();
 
-  StreamSubscription<CapturedContent>? _captureSubscription;
   StreamSubscription<bool>? _reauthSubscription;
   StreamSubscription<List<AppUsageLimit>?>? _limitsSubscription;
   bool _initialized = false;
@@ -74,9 +71,8 @@ class GidaRuntime extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> initialize() async {
     if (_initialized || _initializing) return;
     _initializing = true;
-    // Attach before native startup reads so capture events are not lost while
-    // auth and permission state are being restored.
-    _startListening();
+    // Browser capture events are no longer subscribed here: the native service owns
+    // the durable browser queue/upload/command path and works without Flutter alive.
     try {
       final reauthenticationRequired =
           await AccessibilityManager.isReauthenticationRequired();
@@ -119,13 +115,6 @@ class GidaRuntime extends ChangeNotifier with WidgetsBindingObserver {
     _initialized = true;
     _initializing = false;
     notifyListeners();
-  }
-
-  void _startListening() {
-    if (_captureSubscription != null) return;
-    _captureSubscription = _accessibility.contentStream.listen((content) async {
-      await sender.enqueueContent(content);
-    });
   }
 
   void _watchLimits() {
@@ -242,15 +231,11 @@ class GidaRuntime extends ChangeNotifier with WidgetsBindingObserver {
       );
     }
 
-    sender.resume();
     _paired = true;
     _requiresPairing = false;
     _deviceName = deviceName;
     _pairing = false;
     unawaited(refreshPermissions());
-    if (sender.pendingCount > 0) {
-      unawaited(sender.flushBatch());
-    }
     notifyListeners();
     return const PairingAttempt(success: true);
   }
@@ -290,12 +275,10 @@ class GidaRuntime extends ChangeNotifier with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _captureSubscription?.cancel();
     _reauthSubscription?.cancel();
     _limitsSubscription?.cancel();
     sender.onStateChanged = null;
     sender.onUnauthorized = null;
-    sender.onBlockCommand = null;
     super.dispose();
   }
 }

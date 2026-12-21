@@ -53,6 +53,29 @@ class ScreenshotApiClientTest {
     }
 
     @Test
+    fun browserUploadCanUseLegacyPackageNameField() = runTest {
+        val connection = RecordingConnection(200)
+        val client = MultipartScreenshotApiClient(
+            ioDispatcher = Dispatchers.Unconfined,
+            connectionFactory = { connection },
+            packageFieldName = "package_name",
+        )
+        val testFile = tempFolder.newFile("browser_crop.jpg").apply {
+            writeBytes("fake-jpeg-data".toByteArray())
+        }
+
+        val result = client.uploadScreenshot(
+            "secret-token",
+            QueuedScreenshot("id_456", testFile, "com.android.chrome"),
+        )
+
+        assertEquals(ScreenshotUploadResult.Success, result)
+        val writtenBody = connection.written.toString(StandardCharsets.UTF_8.name())
+        assertTrue(writtenBody.contains("name=\"package_name\""))
+        assertTrue(writtenBody.contains("com.android.chrome"))
+    }
+
+    @Test
     fun unauthorizedReturnsUnauthorizedResult() = runTest {
         val connection = RecordingConnection(401)
         val client = MultipartScreenshotApiClient(

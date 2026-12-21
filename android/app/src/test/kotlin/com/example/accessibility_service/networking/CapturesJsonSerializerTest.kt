@@ -84,6 +84,63 @@ class CapturesJsonSerializerTest {
     }
 
     @Test
+    fun webCaptureUsesBrowserContractAndTextOnlyNodes() {
+        val urlNode = QueuedCaptureNode(
+            text = "https://example.com/",
+            visibleToUser = true,
+            boundsInScreen = BoundsInScreen(0, 0, 0, 0),
+            parentIndex = null,
+        )
+        val textNode = QueuedCaptureNode(
+            text = "Visible page text",
+            visibleToUser = true,
+            boundsInScreen = BoundsInScreen(10, 20, 30, 40),
+            parentIndex = null,
+        )
+        val fallbackNode = QueuedCaptureNode(
+            contentDescription = "Description fallback",
+            visibleToUser = true,
+            boundsInScreen = BoundsInScreen(0, 0, 0, 0),
+            parentIndex = null,
+        )
+        val capture = sampleCapture(nodes = listOf(urlNode, textNode, fallbackNode)).copy(
+            packageName = "com.android.chrome",
+            appName = "Chrome (Web)",
+            eventType = "WEB_NAVIGATION",
+            sourceType = "web",
+            rootPackageName = "com.android.chrome",
+            windowBoundsInScreen = BoundsInScreen(0, 0, 1080, 2400),
+        )
+
+        val event = JSONObject(CapturesJsonSerializer.serialize(listOf(capture)))
+            .getJSONArray("events").getJSONObject(0)
+
+        assertEquals("web", event.getString("sourceType"))
+        assertEquals("com.android.chrome", event.getString("packageName"))
+        assertEquals("Chrome (Web)", event.getString("appName"))
+        assertEquals("WEB_NAVIGATION", event.getString("eventType"))
+        assertEquals(
+            setOf(
+                "packageName", "appName", "eventType", "capturedAtDevice", "sourceType",
+                "nodes", "isTargetApp", "isSupportedEventType",
+            ),
+            event.keyNames(),
+        )
+        assertFalse(event.has("screenText"))
+        assertFalse(event.has("rootPackageName"))
+        assertFalse(event.has("windowBoundsInScreen"))
+        val nodes = event.getJSONArray("nodes")
+        assertEquals(3, nodes.length())
+        for (index in 0 until nodes.length()) {
+            assertEquals(setOf("text", "visibleToUser"), nodes.getJSONObject(index).keyNames())
+            assertTrue(nodes.getJSONObject(index).getBoolean("visibleToUser"))
+        }
+        assertEquals("https://example.com/", nodes.getJSONObject(0).getString("text"))
+        assertEquals("Visible page text", nodes.getJSONObject(1).getString("text"))
+        assertEquals("Description fallback", nodes.getJSONObject(2).getString("text"))
+    }
+
+    @Test
     fun serializesThirtyAndFiftyEvents() {
         assertEquals(30, serializeCount(30))
         assertEquals(50, serializeCount(50))

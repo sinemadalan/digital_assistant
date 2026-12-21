@@ -26,11 +26,11 @@ class PersistentEventQueueTest {
         queue.close()
 
         // Real V1 payload: four strings, text/node counts, two booleans, no structural fields.
-        // Two extra package bytes match V2's two null root/window markers, keeping framing intact.
+        // Three extra package bytes match V3's null root/window/source markers, keeping framing intact.
         val oldPayload = ByteArrayOutputStream().also { bytes ->
             DataOutputStream(bytes).use { data ->
                 data.writeInt(1)
-                listOf(seed.packageName + "v1", seed.appName, seed.eventType, seed.capturedAtDevice)
+                listOf(seed.packageName + "v1x", seed.appName, seed.eventType, seed.capturedAtDevice)
                     .forEach { value ->
                         val utf8 = value.toByteArray(Charsets.UTF_8)
                         data.writeInt(utf8.size)

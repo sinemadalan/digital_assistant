@@ -20,7 +20,7 @@ data class CapturesConfig(
     val flushSeconds: Int,
 )
 
-/** A command preserved as JSON. Phase 3 deliberately does not interpret or execute it. */
+/** A server command preserved as raw JSON until [CaptureCommandInterpreter] interprets it. */
 data class RawCaptureCommand(val json: String)
 
 sealed interface CapturesApiResult {

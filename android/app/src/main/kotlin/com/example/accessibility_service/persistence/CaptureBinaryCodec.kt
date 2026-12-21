@@ -11,8 +11,9 @@ import java.nio.charset.StandardCharsets
 class CaptureCodecException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
 object CaptureBinaryCodec {
-    // Incompatible older payloads use PersistentEventQueue's existing corrupt-record discard path.
-    const val FORMAT_VERSION = 2
+    // Version 2 remains readable so queued social captures survive the browser-source upgrade.
+    const val FORMAT_VERSION = 3
+    private const val LEGACY_FORMAT_VERSION = 2
     const val MAX_PAYLOAD_BYTES = 1024 * 1024
     const val MAX_STRING_BYTES = 16 * 1024
     const val MAX_SCREEN_TEXT_COUNT = 256
@@ -50,6 +51,7 @@ object CaptureBinaryCodec {
             data.writeNullableString(capture.rootPackageName)
             data.writeBooleanByte(capture.windowBoundsInScreen != null)
             capture.windowBoundsInScreen?.let { data.writeBounds(it) }
+            data.writeNullableString(capture.sourceType)
         }
 
         return output.toByteArray().also { payload ->
@@ -66,7 +68,7 @@ object CaptureBinaryCodec {
         try {
             val input = BinaryInput(payload)
             val version = input.readInt()
-            if (version != FORMAT_VERSION) {
+            if (version != FORMAT_VERSION && version != LEGACY_FORMAT_VERSION) {
                 throw CaptureCodecException("Unsupported capture payload version: $version")
             }
 
@@ -101,6 +103,7 @@ object CaptureBinaryCodec {
                 isSupportedEventType = input.readBooleanByte(),
                 rootPackageName = input.readNullableString(),
                 windowBoundsInScreen = if (input.readBooleanByte()) input.readBounds() else null,
+                sourceType = if (version == FORMAT_VERSION) input.readNullableString() else null,
             )
             capture.validateParentIndices()
             if (input.hasRemaining()) {

@@ -13,8 +13,30 @@ internal object CapturesJsonSerializer {
         .put("events", JSONArray(captures.map(::captureToJson)))
         .toString()
 
-    private fun captureToJson(capture: QueuedCapture): JSONObject = JSONObject()
-        .also { capture.validateParentIndices() }
+    private fun captureToJson(capture: QueuedCapture): JSONObject {
+        capture.validateParentIndices()
+        return if (capture.sourceType == WEB_SOURCE_TYPE) {
+            webCaptureToJson(capture)
+        } else {
+            socialCaptureToJson(capture)
+        }
+    }
+
+    private fun webCaptureToJson(capture: QueuedCapture): JSONObject = JSONObject()
+        .put("packageName", capture.packageName)
+        .put("appName", capture.appName)
+        .put("eventType", capture.eventType)
+        .put("capturedAtDevice", capture.capturedAtDevice)
+        .put("sourceType", WEB_SOURCE_TYPE)
+        .put("nodes", JSONArray(capture.nodes.map(::webNodeToJson)))
+        .put("isTargetApp", capture.isTargetApp)
+        .put("isSupportedEventType", capture.isSupportedEventType)
+
+    private fun webNodeToJson(node: QueuedCaptureNode): JSONObject = JSONObject()
+        .put("text", node.text ?: node.contentDescription ?: "")
+        .put("visibleToUser", node.visibleToUser)
+
+    private fun socialCaptureToJson(capture: QueuedCapture): JSONObject = JSONObject()
         .put("packageName", capture.packageName)
         .put("appName", capture.appName)
         .put("eventType", capture.eventType)
@@ -45,9 +67,12 @@ internal object CapturesJsonSerializer {
 
     private fun JSONObject.putNullable(name: String, value: Any?): JSONObject =
         put(name, value ?: JSONObject.NULL)
+
+    private const val WEB_SOURCE_TYPE = "web"
 }
 
 internal object CapturesResponseParser {
+    @Suppress("UNUSED_PARAMETER")
     fun parse(body: String, sentEventCount: Int): CapturesResponse {
         val root = try {
             JSONObject(body)
@@ -60,9 +85,8 @@ internal object CapturesResponseParser {
         if (accepted < 0 || skipped < 0) {
             throw InvalidCapturesResponseException("accepted and skipped must be non-negative")
         }
-        if (accepted.toLong() + skipped.toLong() != sentEventCount.toLong()) {
-            throw InvalidCapturesResponseException("accepted plus skipped must equal the sent event count")
-        }
+        // Partial acknowledgements are valid server answers; UploadCoordinator quarantines
+        // those batches instead of retrying them automatically.
 
         val config = root.requiredObject("config")
         val commands = root.requiredArray("commands")

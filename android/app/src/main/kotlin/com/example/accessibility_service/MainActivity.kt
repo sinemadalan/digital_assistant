@@ -6,12 +6,15 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import android.util.Log
 import android.view.accessibility.AccessibilityManager
 import androidx.lifecycle.lifecycleScope
+import com.example.accessibility_service.blocking.BlockedSiteStore
 import com.example.accessibility_service.deviceapps.DeviceAppsSyncWorker
 import com.example.accessibility_service.limits.AppLimitsRuntime
 import com.example.accessibility_service.screentime.ScreenTimeReader
 import com.example.accessibility_service.screentime.ScreenTimeSyncWorker
+import com.example.accessibility_service.upload.DataStoreUploadQuarantineStore
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -361,10 +364,33 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private suspend fun clearWebsiteBlacklist() {
+        try {
+            // Clear persisted website blocks even when the accessibility service is not running.
+            BlockedSiteStore(applicationContext).clear()
+            CaptureAccessibilityService.activeService?.clearLocalBlacklist()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Log.w("MainActivity", "Unable to clear website blacklist: ${error.javaClass.simpleName}")
+        }
+        try {
+            // A fresh pairing/unpair is an explicit recovery action for a quarantined batch.
+            DataStoreUploadQuarantineStore(applicationContext).setQuarantined(false)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Log.w("MainActivity", "Unable to clear upload quarantine: ${error.javaClass.simpleName}")
+        }
+    }
+
     private fun clearAuthInfo(result: MethodChannel.Result) {
         lifecycleScope.launch {
             try {
                 nativeTokenStore.clearAuth()
+                clearWebsiteBlacklist()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 result.error(
                     "TOKEN_STORAGE_ERROR",
@@ -419,10 +445,14 @@ class MainActivity : FlutterActivity() {
             lifecycleScope.launch {
                 try {
                     nativeTokenStore.installFreshEnrollInfo(token, device_name, device_id, server_url)
+                    // A fresh pairing starts a new session; never inherit website rules from an old token.
+                    clearWebsiteBlacklist()
                     AppLimitsRuntime.get(applicationContext).requestRefresh()
-                    CaptureAccessibilityService.notifyAuthTokenAvailable()
+                    CaptureAccessibilityService.notifyAuthTokenAvailable(clearQuarantine = true)
                     scheduleDeviceDataSync()
                     result.success(null)
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     result.error(
                         "TOKEN_STORAGE_ERROR",

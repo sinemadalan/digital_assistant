@@ -32,8 +32,8 @@ class CaptureBinaryCodecTest {
                 CaptureBinaryCodec.encode(valid.copy(nodes = listOf(node().copy(parentIndex = invalid))))
             }
             val payload = CaptureBinaryCodec.encode(valid)
-            // Last four bytes are the two capture booleans and null root/window markers.
-            ByteBuffer.wrap(payload).order(ByteOrder.BIG_ENDIAN).putInt(payload.size - 8, invalid)
+            // After the parent index come the two booleans, null root/window markers and null sourceType.
+            ByteBuffer.wrap(payload).order(ByteOrder.BIG_ENDIAN).putInt(payload.size - 9, invalid)
             assertThrows(CaptureCodecException::class.java) { CaptureBinaryCodec.decode(payload) }
         }
     }
@@ -57,6 +57,23 @@ class CaptureBinaryCodecTest {
         val payload = CaptureBinaryCodec.encode(sampleCapture())
         ByteBuffer.wrap(payload).putInt(1)
         assertThrows(CaptureCodecException::class.java) { CaptureBinaryCodec.decode(payload) }
+    }
+
+    @Test
+    fun versionTwoSocialPayloadStillDecodesAfterUpgrade() {
+        val encoded = CaptureBinaryCodec.encode(sampleCapture())
+        val legacy = encoded.copyOf(encoded.size - 1) // v3 appends a null sourceType marker
+        ByteBuffer.wrap(legacy).order(ByteOrder.BIG_ENDIAN).putInt(CaptureBinaryCodec.FORMAT_VERSION - 1)
+        assertEquals(sampleCapture(), CaptureBinaryCodec.decode(legacy))
+    }
+
+    @Test
+    fun browserSourceTypeRoundTrips() {
+        val browser = sampleCapture(
+            nodes = listOf(node().copy(text = "https://example.com/", visibleToUser = true)),
+        ).copy(sourceType = "web")
+
+        assertEquals(browser, CaptureBinaryCodec.decode(CaptureBinaryCodec.encode(browser)))
     }
 
     @Test
@@ -147,6 +164,15 @@ class CaptureBinaryCodecTest {
 
     @Test
     fun invalidBooleanMarkerIsRejected() {
+        val payload = CaptureBinaryCodec.encode(sampleCapture()).clone()
+        // Tail: parent marker, isTargetApp, isSupportedEventType, root marker, window marker, source marker.
+        payload[payload.lastIndex - 4] = 2
+
+        assertThrows(CaptureCodecException::class.java) { CaptureBinaryCodec.decode(payload) }
+    }
+
+    @Test
+    fun invalidSourceTypeMarkerIsRejected() {
         val payload = CaptureBinaryCodec.encode(sampleCapture()).clone()
         payload[payload.lastIndex] = 2
 

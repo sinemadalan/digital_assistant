@@ -47,6 +47,16 @@ sealed interface UploadOutcome {
         val acknowledgment: AcknowledgeResult,
     ) : UploadOutcome
 
+    /**
+     * The server accepted only part of the batch (or skipped some events). The batch stays
+     * unacknowledged in the queue and callers must stop automatic retries for it.
+     */
+    data class PartialAcknowledgement(
+        val accepted: Int,
+        val skipped: Int,
+        val sentCount: Int,
+    ) : UploadOutcome
+
     data class RetryableFailure(val reason: RetryableFailureReason) : UploadOutcome
     data class InvalidResponse(val reason: String) : UploadOutcome
     data class OtherHttpFailure(val statusCode: Int) : UploadOutcome
@@ -61,6 +71,7 @@ class UploadCoordinator internal constructor(
     private val notificationManager: AppNotificationManager? = null,
     private val onSuccessfulUpload: () -> Unit = {},
     private val pipelineLogger: (String) -> Unit = {},
+    private val onBlockCommand: (String, String) -> Unit = { _, _ -> },
 ) {
     constructor(
         tokenStore: NativeTokenStore,
@@ -69,6 +80,7 @@ class UploadCoordinator internal constructor(
         notificationManager: AppNotificationManager? = null,
         onSuccessfulUpload: () -> Unit = {},
         pipelineLogger: (String) -> Unit = { message -> Log.i(PHASE5A_TAG, message) },
+        onBlockCommand: (String, String) -> Unit = { _, _ -> },
     ) : this(
         tokenStore = NativeTokenStoreAdapter(tokenStore),
         queue = PersistentEventQueueAdapter(queue),
@@ -76,6 +88,7 @@ class UploadCoordinator internal constructor(
         notificationManager = notificationManager,
         onSuccessfulUpload = onSuccessfulUpload,
         pipelineLogger = pipelineLogger,
+        onBlockCommand = onBlockCommand,
     )
 
     private val uploadMutex = Mutex()
@@ -128,6 +141,19 @@ class UploadCoordinator internal constructor(
                     pipelineLogger("Phase5A: notification trigger failed; capture upload remains successful")
                 }
                 handleServerAlert(result.response.alert)
+                handleServerCommands(result.response.commands)
+                val sentCount = batch.captures.size
+                if (result.response.accepted != sentCount || result.response.skipped != 0) {
+                    pipelineLogger(
+                        "Phase5A: partial acknowledgement accepted=${result.response.accepted}, " +
+                            "skipped=${result.response.skipped}, sent=$sentCount; batch quarantined",
+                    )
+                    return UploadOutcome.PartialAcknowledgement(
+                        accepted = result.response.accepted,
+                        skipped = result.response.skipped,
+                        sentCount = sentCount,
+                    )
+                }
                 acknowledgeAcceptedBatch(
                     token = acknowledgmentToken,
                     accepted = result.response.accepted,
@@ -203,6 +229,22 @@ class UploadCoordinator internal constructor(
         )
         if (!posted) {
             pipelineLogger("Phase5A: notification preconditions not met or post failed for alert: ${alert.title}")
+        }
+    }
+
+    private fun handleServerCommands(commands: List<com.example.accessibility_service.networking.RawCaptureCommand>) {
+        if (commands.isEmpty()) return
+        val blockCommands = com.example.accessibility_service.networking.CaptureCommandInterpreter.parse(commands)
+        if (blockCommands.isEmpty()) return
+        pipelineLogger("Phase5A: applying ${blockCommands.size} block command(s)")
+        for (command in blockCommands) {
+            try {
+                onBlockCommand(command.url, command.reason)
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                pipelineLogger("Phase5A: block command handler failed")
+            }
         }
     }
 

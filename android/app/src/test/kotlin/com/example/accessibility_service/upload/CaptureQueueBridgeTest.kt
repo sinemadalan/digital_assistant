@@ -9,6 +9,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.TestScope
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -77,6 +78,85 @@ class CaptureQueueBridgeTest {
         runCurrent()
 
         assertEquals(1, uploader.calls)
+        bridge.close()
+    }
+
+    @Test
+    fun partialAcknowledgementStopsAutomaticRetriesUntilManualReauthTrigger() = runTest {
+        val queue = FakeCaptureQueue().apply { recordCount = 1 }
+        val uploader = FakeCaptureUploader(config = UploadRuntimeConfig(2, 5)) {
+            UploadOutcome.PartialAcknowledgement(accepted = 0, skipped = 0, sentCount = 1)
+        }
+        val bridge = bridge(queue, uploader)
+
+        bridge.onServiceStarted()
+        runCurrent()
+        assertEquals(1, uploader.calls)
+
+        advanceTimeBy(600_000)
+        runCurrent()
+        assertEquals(1, uploader.calls)
+
+        bridge.enqueue(capture("A"))
+        runCurrent()
+        assertEquals(1, uploader.calls)
+
+        bridge.onAuthTokenAvailable()
+        runCurrent()
+        assertEquals(2, uploader.calls)
+        bridge.close()
+    }
+
+    @Test
+    fun persistedQuarantineSurvivesBridgeRestartUntilReauth() = runTest {
+        val quarantineStore = FakeUploadQuarantineStore()
+        val queue = FakeCaptureQueue().apply { recordCount = 1 }
+        val firstUploader = FakeCaptureUploader(config = UploadRuntimeConfig(2, 5)) {
+            UploadOutcome.PartialAcknowledgement(accepted = 0, skipped = 0, sentCount = 1)
+        }
+        val firstBridge = bridge(queue, firstUploader, quarantineStore = quarantineStore)
+
+        firstBridge.onServiceStarted()
+        runCurrent()
+        assertEquals(1, firstUploader.calls)
+        assertTrue(quarantineStore.quarantined)
+        firstBridge.close()
+
+        val secondUploader = FakeCaptureUploader(config = UploadRuntimeConfig(2, 5))
+        val secondBridge = bridge(queue, secondUploader, quarantineStore = quarantineStore)
+        secondBridge.onServiceStarted()
+        runCurrent()
+        assertEquals(0, secondUploader.calls)
+
+        secondBridge.enqueue(capture("A"))
+        runCurrent()
+        assertEquals(0, secondUploader.calls)
+
+        // An ordinary token sync must not release the quarantined batch.
+        secondBridge.onAuthTokenAvailable(clearQuarantine = false)
+        runCurrent()
+        assertEquals(0, secondUploader.calls)
+        assertTrue(quarantineStore.quarantined)
+
+        secondBridge.onAuthTokenAvailable()
+        runCurrent()
+        assertEquals(1, secondUploader.calls)
+        assertFalse(quarantineStore.quarantined)
+        secondBridge.close()
+    }
+
+    @Test
+    fun persistedQuarantineIsClearedWhenStartupQueueIsEmpty() = runTest {
+        val quarantineStore = FakeUploadQuarantineStore(initial = true)
+        val queue = FakeCaptureQueue()
+        val uploader = FakeCaptureUploader()
+        val bridge = bridge(queue, uploader, quarantineStore = quarantineStore)
+
+        bridge.onServiceStarted()
+        runCurrent()
+
+        assertEquals(0, uploader.calls)
+        assertFalse(quarantineStore.quarantined)
         bridge.close()
     }
 
@@ -323,12 +403,14 @@ class CaptureQueueBridgeTest {
         uploader: FakeCaptureUploader = FakeCaptureUploader(),
         logs: MutableList<String> = mutableListOf(),
         pipelineLogs: MutableList<String> = mutableListOf(),
+        quarantineStore: UploadQuarantineStore = NoOpUploadQuarantineStore,
     ) = CaptureQueueBridge(
         scope = this,
         queue = queue,
         uploader = uploader,
         diagnosticLogger = logs::add,
         pipelineLogger = pipelineLogs::add,
+        quarantineStore = quarantineStore,
     )
 
     private fun capture(name: String) = QueuedCapture(
@@ -377,5 +459,17 @@ private class FakeCaptureUploader(
     override suspend fun requestUpload(): UploadOutcome {
         calls += 1
         return outcome()
+    }
+}
+
+private class FakeUploadQuarantineStore(initial: Boolean = false) : UploadQuarantineStore {
+    var quarantined = initial
+    var writes = 0
+
+    override suspend fun isQuarantined(): Boolean = quarantined
+
+    override suspend fun setQuarantined(quarantined: Boolean) {
+        this.quarantined = quarantined
+        writes += 1
     }
 }

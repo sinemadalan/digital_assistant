@@ -4,6 +4,7 @@ import com.example.accessibility_service.networking.CapturesApiResult
 import com.example.accessibility_service.networking.CapturesConfig
 import com.example.accessibility_service.networking.CapturesResponse
 import com.example.accessibility_service.networking.InvalidRequestReason
+import com.example.accessibility_service.networking.RawCaptureCommand
 import com.example.accessibility_service.persistence.AcknowledgeResult
 import com.example.accessibility_service.persistence.QueueBatchToken
 import com.example.accessibility_service.persistence.QueuedCapture
@@ -130,20 +131,96 @@ class UploadCoordinatorTest {
     }
 
     @Test
-    fun successWithSkippedStillAcknowledgesEntirePeekedBatch() = runTest {
-        val queue = FakeQueue(batchOf(capture(1), capture(2), capture(3)))
+    fun partialOrSkippedAcknowledgementQuarantinesBatchWithoutAcknowledgingIt() = runTest {
+        for (counts in listOf(2 to 1, 1 to 0, 0 to 0, 3 to 1)) {
+            val queue = FakeQueue(batchOf(capture(1), capture(2), capture(3)))
+            val outcome = coordinator(
+                FakeTokenStore("token"),
+                queue,
+                FakeClient(success(accepted = counts.first, skipped = counts.second)),
+            ).requestUpload()
+
+            assertEquals(
+                UploadOutcome.PartialAcknowledgement(
+                    accepted = counts.first,
+                    skipped = counts.second,
+                    sentCount = 3,
+                ),
+                outcome,
+            )
+            assertEquals(0, queue.acknowledgeCalls)
+        }
+    }
+
+    @Test
+    fun executesBlockCommandsFromSuccessfulCaptureResponse() = runTest {
+        val queue = FakeQueue(batchOf(capture()))
+        val commands = listOf(
+            RawCaptureCommand("{\"url\":\"https://blocked.example/path\",\"reason\":\"Gambling\"}"),
+            RawCaptureCommand("\"https://plain.example/\""),
+        )
+        val client = FakeClient(success(commands = commands))
+        val blocked = mutableListOf<Pair<String, String>>()
 
         val outcome = coordinator(
             FakeTokenStore("token"),
             queue,
-            FakeClient(success(accepted = 2, skipped = 1)),
+            client,
+            onBlockCommand = { url, reason -> blocked += url to reason },
         ).requestUpload()
 
+        assertTrue(outcome is UploadOutcome.Uploaded)
         assertEquals(
-            UploadOutcome.Uploaded(2, 1, AcknowledgeResult.FullyAcknowledged),
-            outcome,
+            listOf(
+                "https://blocked.example/path" to "Gambling",
+                "https://plain.example/" to "Sunucu tarafından engellendi",
+            ),
+            blocked,
         )
         assertEquals(1, queue.acknowledgeCalls)
+    }
+
+    @Test
+    fun blockCommandHandlerFailureDoesNotAbortUploadOrLaterCommands() = runTest {
+        val queue = FakeQueue(batchOf(capture()))
+        val commands = listOf(
+            RawCaptureCommand("{\"target_url\":\"https://first.example\",\"block_reason\":\"Drugs\"}"),
+            RawCaptureCommand("{\"domain\":\"second.example\",\"message\":\"Fraud\"}"),
+        )
+        val blocked = mutableListOf<Pair<String, String>>()
+
+        val outcome = coordinator(
+            FakeTokenStore("token"),
+            queue,
+            FakeClient(success(commands = commands)),
+            onBlockCommand = { url, reason ->
+                if (url.contains("first")) error("handler failure")
+                blocked += url to reason
+            },
+        ).requestUpload()
+
+        assertTrue(outcome is UploadOutcome.Uploaded)
+        assertEquals(listOf("second.example" to "Fraud"), blocked)
+        assertEquals(1, queue.acknowledgeCalls)
+    }
+
+    @Test
+    fun partialAcknowledgementStillExecutesCommandsButDoesNotAck() = runTest {
+        val queue = FakeQueue(batchOf(capture()))
+        val blocked = mutableListOf<Pair<String, String>>()
+
+        val outcome = coordinator(
+            FakeTokenStore("token"),
+            queue,
+            FakeClient(success(accepted = 0, skipped = 0, commands = listOf(
+                RawCaptureCommand("{\"url\":\"https://blocked.example\"}"),
+            ))),
+            onBlockCommand = { url, reason -> blocked += url to reason },
+        ).requestUpload()
+
+        assertEquals(UploadOutcome.PartialAcknowledgement(0, 0, 1), outcome)
+        assertEquals(0, queue.acknowledgeCalls)
+        assertEquals(listOf("https://blocked.example" to "Sunucu tarafından engellendi"), blocked)
     }
 
     @Test
@@ -410,19 +487,27 @@ class UploadCoordinatorTest {
         queue: FakeQueue,
         client: FakeClient,
         notificationManager: com.example.accessibility_service.notification.AppNotificationManager? = null,
-    ) = UploadCoordinator(tokenStore, queue, client, notificationManager = notificationManager)
+        onBlockCommand: (String, String) -> Unit = { _, _ -> },
+    ) = UploadCoordinator(
+        tokenStore,
+        queue,
+        client,
+        notificationManager = notificationManager,
+        onBlockCommand = onBlockCommand,
+    )
 
     private fun success(
         accepted: Int = 1,
         skipped: Int = 0,
         batchSize: Int = 30,
         flushSeconds: Int = 20,
+        commands: List<RawCaptureCommand> = emptyList(),
     ): CapturesApiResult.Success = CapturesApiResult.Success(
         CapturesResponse(
             accepted = accepted,
             skipped = skipped,
             config = CapturesConfig(batchSize, flushSeconds),
-            commands = emptyList(),
+            commands = commands,
         ),
     )
 
