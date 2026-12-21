@@ -6,17 +6,24 @@ import android.app.KeyguardManager
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.Drawable
 import android.os.PowerManager
+import android.provider.Settings
 import java.io.ByteArrayOutputStream
-import java.util.Calendar
+import java.io.IOException
+import java.time.Instant
+import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+
+internal val ISTANBUL_ZONE: ZoneId = ZoneId.of("Europe/Istanbul")
+private val screenTimeReadMutex = Mutex()
 
 internal data class DailyAppUsage(
     val dayStartMs: Long,
@@ -28,6 +35,7 @@ internal data class AppPresentation(val label: String, val iconPng: ByteArray?)
 
 internal class ScreenTimeReader(context: Context) {
     private val appContext = context.applicationContext
+    private val checkpoints = ScreenTimeCheckpointStore(appContext)
 
     @Suppress("DEPRECATION")
     fun hasUsageAccess(): Boolean {
@@ -45,51 +53,46 @@ internal class ScreenTimeReader(context: Context) {
         }
     }
 
-    // A service can read the same daily totals without a Flutter engine or an Activity.
+    // The screen, upload, and limit checks all measure the same Istanbul day.
     suspend fun readToday(): DailyAppUsage? = withContext(Dispatchers.IO) {
-        val localDay = Calendar.getInstance()
-        val nowMs = localDay.timeInMillis
-        localDay.set(Calendar.HOUR_OF_DAY, 0)
-        localDay.set(Calendar.MINUTE, 0)
-        localDay.set(Calendar.SECOND, 0)
-        localDay.set(Calendar.MILLISECOND, 0)
-        readUsage(localDay.timeInMillis, nowMs, live = true)
-    }
-
-    suspend fun readDay(dayStartMs: Long, endMs: Long): DailyAppUsage? = withContext(Dispatchers.IO) {
-        readUsage(dayStartMs, endMs, live = false)
-    }
-
-    private fun readUsage(dayStartMs: Long, endMs: Long, live: Boolean): DailyAppUsage? {
-        if (!hasUsageAccess()) return null
-        // Recover a foreground activity or screen state that started before midnight.
-        val previousDay = Calendar.getInstance().apply {
-            timeInMillis = dayStartMs
-            add(Calendar.DAY_OF_YEAR, -1)
+        screenTimeReadMutex.withLock {
+            val now = Instant.now()
+            val start = now.atZone(ISTANBUL_ZONE).toLocalDate().atStartOfDay(ISTANBUL_ZONE).toInstant()
+            readUsage(start.toEpochMilli(), now.toEpochMilli(), live = true, zone = ISTANBUL_ZONE)
         }
+    }
+
+    suspend fun readDay(dayStartMs: Long, endMs: Long, zone: ZoneId): DailyAppUsage? = withContext(Dispatchers.IO) {
+        screenTimeReadMutex.withLock {
+            readUsage(dayStartMs, endMs, live = false, zone = zone)
+        }
+    }
+
+    private suspend fun readUsage(dayStartMs: Long, endMs: Long, live: Boolean, zone: ZoneId): DailyAppUsage? {
+        if (!hasUsageAccess()) return null
+        val bootCount = Settings.Global.getInt(appContext.contentResolver, Settings.Global.BOOT_COUNT, -1)
+        val saved = checkpoints.load(dayStartMs)
+        val recovery = saved?.recoveryFor(bootCount)?.takeIf { it.measuredAtMs <= endMs }
+        // Recover a foreground activity or screen state that started before midnight.
+        val previousDay = Instant.ofEpochMilli(dayStartMs).atZone(zone).minusDays(1).toInstant()
         val usage = appContext.getSystemService(UsageStatsManager::class.java)
         val events = try {
-            usage.queryEvents(previousDay.timeInMillis, endMs)
+            usage.queryEvents(previousDay.toEpochMilli(), endMs)
         } catch (error: SecurityException) {
             if (!hasUsageAccess()) return null
             throw error
         }
         if (!hasUsageAccess()) return null
-        if (events == null) throw java.io.IOException("Usage history is currently unavailable.")
+        if (events == null) throw IOException("Usage history is currently unavailable.")
 
         val screenAvailable = live && appContext.getSystemService(PowerManager::class.java).isInteractive &&
             !appContext.getSystemService(KeyguardManager::class.java).isKeyguardLocked
-        val totals = calculateForegroundUsage(events.asForegroundEvents(), dayStartMs, endMs, screenAvailable)
-        val excludedPackages = systemSurfaces()
-        return DailyAppUsage(dayStartMs, endMs, totals.filterKeys { it !in excludedPackages })
-    }
-
-    @Suppress("DEPRECATION")
-    private fun systemSurfaces(): Set<String> {
-        val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-        val homePackages = appContext.packageManager.queryIntentActivities(homeIntent, 0)
-            .map { it.activityInfo.packageName }
-        return setOf("android", "com.android.systemui") + homePackages
+        val totals = calculateForegroundUsage(events.asForegroundEvents(), dayStartMs, endMs, screenAvailable, recovery)
+        val measured = DailyAppUsage(dayStartMs, endMs, totals)
+        if (live && (saved == null || endMs >= saved.latest.measuredAtMs)) {
+            checkpoints.save(ScreenTimeCheckpoint(bootCount, measured, recovery))
+        }
+        return measured
     }
 
     @Suppress("DEPRECATION")

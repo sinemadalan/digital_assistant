@@ -113,7 +113,7 @@ class _UsageSummary extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      _formatDuration(total),
+                      formatScreenTime(total),
                       style: const TextStyle(
                         color: _ink,
                         fontSize: 36,
@@ -225,7 +225,7 @@ class _UsageChart extends StatelessWidget {
                               child: Tooltip(
                                 message:
                                     '${apps[index].appName} · '
-                                    '${_formatDuration(apps[index].duration)}',
+                                    '${formatScreenTime(apps[index].duration)}',
                                 triggerMode: TooltipTriggerMode.tap,
                                 child: Align(
                                   alignment: Alignment.bottomCenter,
@@ -294,7 +294,7 @@ class _UsageChart extends StatelessWidget {
             children: [
               for (var line = _intervals; line > 0; line--)
                 Text(
-                  _formatDuration(
+                  formatScreenTime(
                     Duration(seconds: line * tick),
                     compact: true,
                   ),
@@ -371,7 +371,7 @@ class _UsageRow extends StatelessWidget {
                         ),
                         const SizedBox(width: 8),
                         Text(
-                          _formatDuration(app.duration),
+                          formatScreenTime(app.duration),
                           style: const TextStyle(
                             color: _muted,
                             fontSize: 13,
@@ -404,7 +404,7 @@ class _UsageRow extends StatelessWidget {
   }
 }
 
-String _formatDuration(Duration duration, {bool compact = false}) {
+String formatScreenTime(Duration duration, {bool compact = false}) {
   final hours = duration.inHours;
   final minutes = duration.inMinutes.remainder(60);
   if (hours > 0) {

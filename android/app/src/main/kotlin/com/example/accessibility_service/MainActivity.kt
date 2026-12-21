@@ -4,9 +4,12 @@ import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
 import androidx.lifecycle.lifecycleScope
+import com.example.accessibility_service.deviceapps.DeviceAppsSyncWorker
+import com.example.accessibility_service.limits.AppLimitsRuntime
 import com.example.accessibility_service.screentime.ScreenTimeReader
 import com.example.accessibility_service.screentime.ScreenTimeSyncWorker
 import io.flutter.embedding.android.FlutterActivity
@@ -14,9 +17,14 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -34,7 +42,9 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         registerScreenTimeChannel(flutterEngine)
-        lifecycleScope.launch { ScreenTimeSyncWorker.scheduleIfEnrolled(applicationContext) }
+        registerUsageLimitsChannel(flutterEngine)
+        AppLimitsRuntime.get(applicationContext).requestRefresh()
+        lifecycleScope.launch { scheduleDeviceDataSync() }
 
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, EVENT_CHANNEL).setStreamHandler(
             object : EventChannel.StreamHandler {
@@ -56,6 +66,7 @@ class MainActivity : FlutterActivity() {
 
                 "openAccessibilitySettings" -> {
                     openAccessibilitySettings();
+                    result.success(null)
                 }
 
                 "blockSite" -> {
@@ -82,6 +93,31 @@ class MainActivity : FlutterActivity() {
                 "clearAuthInfo" -> {
                     clearAuthInfo(result)
                 }
+            }
+        }
+
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "com.gida.app/external_links",
+        ).setMethodCallHandler { call, result ->
+            if (call.method != "openUrl") {
+                result.notImplemented()
+                return@setMethodCallHandler
+            }
+            val value = call.argument<String>("url")
+            val uri = value?.let { Uri.parse(it) }
+            if (uri == null ||
+                uri.scheme !in setOf("https", "http") ||
+                uri.host.isNullOrBlank()
+            ) {
+                result.error("INVALID_URL", "A valid web address is required.", null)
+                return@setMethodCallHandler
+            }
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, uri))
+                result.success(null)
+            } catch (_: Exception) {
+                result.error("URL_OPEN_FAILED", "Unable to open this link.", null)
             }
         }
 
@@ -206,9 +242,13 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.gida.app/screen_time")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
-                    "getTodayUsage" -> lifecycleScope.launch {
+                    "getTodayUsage", "getTodayUsageDurations" -> lifecycleScope.launch {
                         try {
                             val usage = screenTimeReader.readToday()
+                            if (call.method == "getTodayUsageDurations") {
+                                result.success(usage?.foregroundMillisByPackage)
+                                return@launch
+                            }
                             val apps = usage?.let {
                                 withContext(Dispatchers.IO) {
                                     it.foregroundMillisByPackage.map { (packageName, durationMs) ->
@@ -239,9 +279,64 @@ class MainActivity : FlutterActivity() {
                             result.error("USAGE_SETTINGS_FAILED", "Unable to open usage access settings.", null)
                         }
                     }
+                    "refreshUsageLimits" -> {
+                        AppLimitsRuntime.get(applicationContext).requestRefresh()
+                        result.success(null)
+                    }
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    private fun registerUsageLimitsChannel(flutterEngine: FlutterEngine) {
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, "com.gida.app/usage_limits")
+            .setStreamHandler(object : EventChannel.StreamHandler {
+                private var limitsJob: Job? = null
+
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
+                    limitsJob?.cancel()
+                    val runtime = AppLimitsRuntime.get(applicationContext)
+                    runtime.requestRefresh()
+                    limitsJob = lifecycleScope.launch {
+                        try {
+                            runtime.limitSnapshots
+                                .flowOn(Dispatchers.IO)
+                                .retryWhen { error, _ ->
+                                    if (error !is IOException) return@retryWhen false
+                                    events.error("LIMITS_READ_FAILED", "Unable to read app limits.", null)
+                                    delay(15_000L)
+                                    true
+                                }
+                                .collectLatest { snapshot ->
+                                    val apps = withContext(Dispatchers.IO) {
+                                        snapshot?.limits?.values?.filter { it.enabled }?.map { limit ->
+                                            val presentation = screenTimeReader.appPresentation(limit.packageName)
+                                            val name = presentation.label.takeUnless { it == limit.packageName || it.isBlank() }
+                                                ?: limit.appLabel?.takeIf { it.isNotBlank() } ?: limit.packageName
+                                            mapOf(
+                                                "packageName" to limit.packageName,
+                                                "appName" to name,
+                                                "dailyLimitMs" to limit.dailyLimitMs,
+                                                "iconPng" to presentation.iconPng,
+                                            )
+                                        }
+                                    }
+                                    events.success(apps)
+                                }
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (_: Exception) {
+                            events.error("LIMITS_READ_FAILED", "Unable to read app limits.", null)
+                            events.endOfStream()
+                        }
+                    }
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    limitsJob?.cancel()
+                    limitsJob = null
+                }
+            })
     }
 
     private fun getAuthInfo(result: MethodChannel.Result) {
@@ -296,8 +391,9 @@ class MainActivity : FlutterActivity() {
                 try {
                     val accepted = nativeTokenStore.saveEnrollInfo(token, device_name, device_id, server_url)
                     if (accepted) {
+                        AppLimitsRuntime.get(applicationContext).requestRefresh()
                         CaptureAccessibilityService.notifyAuthTokenAvailable()
-                        ScreenTimeSyncWorker.scheduleIfEnrolled(applicationContext)
+                        scheduleDeviceDataSync()
                     }
                     result.success(accepted)
                 } catch (e: Exception) {
@@ -323,8 +419,9 @@ class MainActivity : FlutterActivity() {
             lifecycleScope.launch {
                 try {
                     nativeTokenStore.installFreshEnrollInfo(token, device_name, device_id, server_url)
+                    AppLimitsRuntime.get(applicationContext).requestRefresh()
                     CaptureAccessibilityService.notifyAuthTokenAvailable()
-                    ScreenTimeSyncWorker.scheduleIfEnrolled(applicationContext)
+                    scheduleDeviceDataSync()
                     result.success(null)
                 } catch (e: Exception) {
                     result.error(
@@ -387,6 +484,11 @@ class MainActivity : FlutterActivity() {
             notificationPermissionResult?.success(null)
             notificationPermissionResult = null
         }
+    }
+
+    private suspend fun scheduleDeviceDataSync() {
+        ScreenTimeSyncWorker.scheduleIfEnrolled(applicationContext)
+        DeviceAppsSyncWorker.scheduleIfEnrolled(applicationContext)
     }
 
     override fun onDestroy() {

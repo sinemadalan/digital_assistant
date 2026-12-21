@@ -1,4 +1,4 @@
-import 'package:accessibility_service/pages/control_panel.dart';
+import 'package:accessibility_service/legacy/pages/control_panel.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -48,7 +48,8 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(home: ControlPanel(onSelectTab: (_) {})),
     );
-    await tester.pumpAndSettle();  }
+    await tester.pumpAndSettle();
+  }
 
   testWidgets('revoked enrollment is reported without leaving the panel', (
     tester,

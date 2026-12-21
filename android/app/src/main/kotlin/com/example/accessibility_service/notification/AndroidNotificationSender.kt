@@ -53,7 +53,9 @@ class AndroidNotificationSender(
     override fun show(notification: AppNotification): Boolean {
         if (availability(notification.type) != NotificationAvailability.READY) return false
         return try {
-            systemNotificationManager?.notify(notification.id, buildNativeNotification(notification)) ?: return false
+            systemNotificationManager?.notify(
+                notification.tag, notification.id, buildNativeNotification(notification),
+            ) ?: return false
             // Do not log server title/body, metadata or authentication material.
             Log.i(TAG, "Notification posted: id=${notification.id}, type=${notification.type}")
             true
@@ -74,6 +76,8 @@ class AndroidNotificationSender(
                 NotificationType.SERVER_ALERT ->
                     context.getString(R.string.notification_channel_alerts_name) to
                         context.getString(R.string.notification_channel_alerts_desc)
+                NotificationType.APP_LIMIT ->
+                    "Günlük uygulama limitleri" to "Uygulama kullanım süresi bildirimleri"
                 NotificationType.PUSH_NOTIFICATION -> "Push Notifications" to "Updates and push alerts"
                 NotificationType.SYSTEM_STATUS -> "System Status" to "Accessibility service status"
             }

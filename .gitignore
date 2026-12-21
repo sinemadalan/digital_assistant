@@ -15,6 +15,7 @@
 !analysis_options.yaml
 !pubspec.yaml
 !pubspec.lock
+!l10n.yaml
 !docs/
 !docs/**
 
@@ -24,6 +25,7 @@
 # ============================================================
 !lib/
 !lib/**
+/lib/l10n/generated/
 
 !test/
 !test/**

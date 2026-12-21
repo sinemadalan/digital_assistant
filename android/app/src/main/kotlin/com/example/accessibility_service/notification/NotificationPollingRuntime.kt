@@ -63,6 +63,7 @@ internal fun notificationStreamRunner(
     context: Context,
     scope: CoroutineScope,
     polling: NotificationPollingController,
+    requestLimitsRefresh: () -> Unit,
 ): NotificationStreamRunner {
     val tokens = NativeTokenStore(context.applicationContext)
     return NotificationStreamRunner(
@@ -71,6 +72,7 @@ internal fun notificationStreamRunner(
         transport = UrlConnectionNotificationStreamTransport(),
         polling = polling,
         invalidateToken = { tokens.clearTokenIfMatches(it) },
+        requestLimitsRefresh = requestLimitsRefresh,
     )
 }
 

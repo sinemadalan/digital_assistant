@@ -53,4 +53,20 @@ class ScreenTimeSnapshotTest {
         val usage = DailyAppUsage(start, measured, emptyMap())
         assertEquals(0, ScreenTimeSnapshot.from(usage, zone) { it }.requests().single().getJSONArray("apps").length())
     }
+
+    @Test fun includesPositiveUsageRegardlessOfLauncherVisibilityOrRiskSelection() {
+        val positive = mapOf(
+            "com.android.launcher3" to 30_000L,
+            "com.android.systemui" to 1_000L,
+            "com.example.no_launcher" to 6_000L,
+            "com.example.reader" to 9_000L,
+        )
+        val usage = DailyAppUsage(start, measured, positive + ("com.example.unused" to 0L))
+        val apps = ScreenTimeSnapshot.from(usage, zone) { it }.requests().single().getJSONArray("apps")
+        val reported = (0 until apps.length()).associate { index ->
+            val app = apps.getJSONObject(index)
+            app.getString("package_name") to app.getLong("foreground_ms")
+        }
+        assertEquals(positive, reported)
+    }
 }

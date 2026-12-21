@@ -24,6 +24,7 @@ internal class NotificationStreamRunner(
     private val nowMillis: () -> Long = SystemClock::elapsedRealtime,
     private val retryDelayMillis: (Int) -> Long = ::notificationRetryDelay,
     private val log: (String) -> Unit = { Log.i("NotificationStream", it) },
+    private val requestLimitsRefresh: () -> Unit = {},
 ) {
     private var job: Job? = null
 
@@ -43,6 +44,7 @@ internal class NotificationStreamRunner(
 
     private suspend fun runSession(token: String) {
         var attempt = 0
+        var hasConnected = false
         try {
             while (true) {
                 log("connect")
@@ -54,18 +56,22 @@ internal class NotificationStreamRunner(
                     is NotificationStreamOpenResult.Connected -> {
                         val session = opened.session
                         try {
+                            if (hasConnected) requestLimitsRefresh()
+                            hasConnected = true
                             session.consume { event ->
                                 when (event.name) {
                                     "ready" -> {
                                         healthySince = nowMillis()
                                         polling.setStreamConnected(true, token)
                                         polling.requestPoll()
+                                        requestLimitsRefresh()
                                         log("ready")
                                     }
                                     "notification" -> {
                                         polling.requestPoll()
                                         log("notification")
                                     }
+                                    "limits_changed" -> requestLimitsRefresh()
                                 }
                             }
                         } catch (cancelled: CancellationException) {

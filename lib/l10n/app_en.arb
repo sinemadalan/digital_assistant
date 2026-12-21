@@ -1,0 +1,209 @@
+{
+  "@@locale": "en",
+  "welcomeTitle": "Welcome to GiDA",
+  "welcomeSubtitle": "Your space for healthy digital balance.",
+  "getStarted": "Get started",
+  "lightTheme": "Light theme",
+  "darkTheme": "Dark theme",
+  "connectPhone": "Connect your phone",
+  "pairingIntro": "Enter the 6-digit code from your parent's app and give this phone a name.",
+  "pairingCode": "6-digit pairing code",
+  "pairingHelp": "Ask your parent to open GiDA and tap \"Add teen phone\".",
+  "phoneName": "Phone name",
+  "phoneNameHelp": "Helps your parent tell which device this is.",
+  "connectDevice": "Connect device",
+  "invalidPairingCode": "Please enter a 6-digit pairing code.",
+  "missingPhoneName": "Please enter a name for this phone before continuing.",
+  "pairingServerError": "We couldn’t finish connecting this phone. Try again in a moment.",
+  "pairingNetworkError": "Can't connect right now. Check your Wi-Fi or mobile data and try again in a moment.",
+  "pairingAlreadyUsed": "This code has already been used. Ask your parent for a new one.",
+  "pairingResponseIncomplete": "The pairing response was incomplete.",
+  "pairingStorageError": "This phone could not save its connection.",
+  "wrongPairingTitle": "That code didn't match",
+  "wrongPairingBody": "Double-check the 6 digits on your parent's phone and try again.",
+  "tooManyTriesTitle": "Take a quick breather",
+  "tooManyTriesBody": "Too many tries in a row. Wait 2 minutes before trying another code.",
+  "codeAlreadyUsedTitle": "This code has already been used",
+  "cantConnectTitle": "Can't connect right now",
+  "permissions": "Permissions",
+  "permissionsIntro": "Allow access so GiDA can keep your space safe.",
+  "accessibilityService": "Accessibility Service",
+  "accessibilityDescription": "Detects harmful content in apps monitored for risk analysis.",
+  "usageAccess": "Usage Access",
+  "usageDescription": "Tracks app screen time for healthy balance.",
+  "notifications": "Notifications",
+  "notificationsDescription": "Sends timely safety and balance alerts.",
+  "required": "Required",
+  "recommended": "Recommended",
+  "enabled": "Enabled",
+  "continueLabel": "Continue",
+  "turnOnAccess": "Turn on",
+  "allowAlerts": "Allow alerts",
+  "skip": "Skip",
+  "goToPermissions": "Go to permissions",
+  "permissionRequired": "Permission required",
+  "permissionsOff": "Permissions needed",
+  "permissionsOffDescription": "Allow access to stay safe.",
+  "permissionsActive": "Protection is active",
+  "permissionsActiveDescription": "Services enabled for your safety.",
+  "home": "Home",
+  "settings": "Settings",
+  "settingsIntro": "Manage your app preferences and settings.",
+  "appPreferences": "APP PREFERENCES",
+  "theme": "Theme",
+  "themeDescription": "Light or Dark mode",
+  "themeLight": "Light",
+  "themeDark": "Dark",
+  "language": "Language",
+  "languageDescription": "Choose app language",
+  "profileConnections": "PROFILE & CONNECTIONS",
+  "activity": "Activity",
+  "helpfulResources": "Helpful resources",
+  "notificationSettings": "Notification settings",
+  "wellnessCategory": "WELLNESS",
+  "safetyCategory": "SAFETY",
+  "supportCategory": "24/7 SUPPORT",
+  "limitedApps": "Limited apps",
+  "limitedUsageLabel": "{used} of {limit} daily limit",
+  "@limitedUsageLabel": {
+    "placeholders": {
+      "used": {"type": "String"},
+      "limit": {"type": "String"}
+    }
+  },
+  "appUsageAndLimits": "App usage & limits",
+  "turnOnUsageToView": "Turn on Usage Access to view screen time",
+  "healthyScreenHabits": "Healthy screen",
+  "healthyScreenHabitsDescription": "Tips for better sleep & focus",
+  "handlingOnlineDrama": "Online drama",
+  "handlingOnlineDramaDescription": "What to do about bullying",
+  "someoneToTalkTo": "Need someone to talk to?",
+  "someoneToTalkToDescription": "Private 24/7 text support • Crisis Text Line",
+  "appUsage": "App Usage",
+  "screenTime": "Screen time",
+  "today": "Today",
+  "thisWeek": "This week",
+  "appsAndLimits": "Apps & limits",
+  "todaysActivity": "Today's activity",
+  "overLimit": "Over limit",
+  "unlimited": "Unlimited",
+  "weeklyDataUnavailable": "This week's screen time isn't available yet.",
+  "weeklyAverageUnavailable": "Weekly average: not available yet",
+  "noUsageToday": "No app usage yet today.",
+  "usageReadError": "Screen time could not be read.",
+  "tryAgain": "Try again",
+  "linkCouldNotBeOpened": "This link could not be opened.",
+  "permissionSettingsError": "Could not open settings. Try again.",
+  "profileRevokeError": "Could not revoke access. Try again.",
+  "usageUnavailableTitle": "Usage Access is turned off",
+  "usageUnavailableDescription": "Turn on Usage Access in Permissions so GiDA can track your daily and weekly app time and limits.",
+  "openUsagePermissions": "Go to permissions",
+  "linkedTeachers": "Linked Teachers",
+  "exampleTeacherCount": "{count, plural, one{1 example teacher} other{{count} example teachers}}",
+  "@exampleTeacherCount": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "active": "Active",
+  "parentLinkStatus": "Pending",
+  "devicePlatform": "Android • GiDA v1.0",
+  "placeholderParentName": "Example parent",
+  "placeholderParentDescription": "Parent link pending",
+  "placeholderTeacherOne": "Example teacher 1",
+  "placeholderTeacherOneDescription": "Placeholder • teacher data pending",
+  "placeholderTeacherTwo": "Example teacher 2",
+  "placeholderTeacherTwoDescription": "Placeholder • teacher data pending",
+  "revokeAccess": "Revoke access",
+  "confirmRevokeTitle": "Revoke access?",
+  "confirmRevokeDescription": "This phone will be disconnected from its paired account.",
+  "cancel": "Cancel",
+  "unknownPhoneName": "This phone",
+  "todayUsageLabel": "{total} today",
+  "@todayUsageLabel": {
+    "placeholders": {
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "durationUsed": "{duration} used",
+  "@durationUsed": {
+    "placeholders": {
+      "duration": {
+        "type": "String"
+      }
+    }
+  },
+  "durationLeft": "{duration} left",
+  "@durationLeft": {
+    "placeholders": {
+      "duration": {
+        "type": "String"
+      }
+    }
+  },
+  "dailyLimitLabel": "Daily limit: {duration}",
+  "@dailyLimitLabel": {
+    "placeholders": {
+      "duration": {
+        "type": "String"
+      }
+    }
+  },
+  "codeLabel": "Code {code}",
+  "@codeLabel": {
+    "placeholders": {
+      "code": {
+        "type": "int"
+      }
+    }
+  },
+  "requiredPermissionsLeft": "{count, plural, one{1 required permission left} other{{count} required permissions left}}",
+  "@requiredPermissionsLeft": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "minutesShort": "{minutes}m",
+  "@minutesShort": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "hoursMinutesShort": "{hours}h {minutes}m",
+  "@hoursMinutesShort": {
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      },
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "lessThanOneSecond": "<1s",
+  "secondsShort": "{seconds}s",
+  "@secondsShort": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "durationWithSeconds": "{duration} {seconds}s",
+  "@durationWithSeconds": {
+    "placeholders": {
+      "duration": {
+        "type": "String"
+      },
+      "seconds": {
+        "type": "int"
+      }
+    }
+  }
+}

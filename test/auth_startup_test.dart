@@ -1,4 +1,5 @@
-import 'package:accessibility_service/Util/user_auth_manager.dart' as auth;
+import 'package:accessibility_service/legacy/Util/user_auth_manager.dart'
+    as auth;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

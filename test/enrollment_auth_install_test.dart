@@ -1,5 +1,6 @@
-import 'package:accessibility_service/Util/EnrollResult.dart';
-import 'package:accessibility_service/Util/user_auth_manager.dart' as auth;
+import 'package:accessibility_service/legacy/Util/enroll_result.dart';
+import 'package:accessibility_service/legacy/Util/user_auth_manager.dart'
+    as auth;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 

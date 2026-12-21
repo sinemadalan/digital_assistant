@@ -1,6 +1,6 @@
 package com.example.accessibility_service.screentime
 
-import com.example.accessibility_service.networking.ScreenTimeApiResult
+import com.example.accessibility_service.networking.DevicePostResult
 import java.time.Clock
 import java.time.LocalDate
 import java.time.ZoneId
@@ -10,8 +10,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ScreenTimeSyncTest {
-    private class Fixture {
-        val zone = ZoneId.of("Europe/Berlin")
+    private class Fixture(val zone: ZoneId = ZoneId.of("Europe/Berlin")) {
         var today = LocalDate.parse("2026-10-26")
         var hour = 18
         var progress = ScreenTimeProgress()
@@ -20,7 +19,7 @@ class ScreenTimeSyncTest {
         var todayReads = 0
         var usageAvailable = true
         var revoked: String? = null
-        val results = ArrayDeque<ScreenTimeApiResult>()
+        val results = ArrayDeque<DevicePostResult>()
         val days get() = requests.map { LocalDate.parse(it.getString("day")) }
         fun midnight(day: LocalDate) = day.atStartOfDay(zone).toInstant().toEpochMilli()
 
@@ -40,7 +39,7 @@ class ScreenTimeSyncTest {
                 label = { "App" },
                 send = { _, body ->
                     requests.add(JSONObject(body))
-                    results.removeFirstOrNull() ?: ScreenTimeApiResult.Success(200)
+                    results.removeFirstOrNull() ?: DevicePostResult.Success(200)
                 },
                 revoke = { revoked = it },
                 save = { progress = it },
@@ -85,8 +84,8 @@ class ScreenTimeSyncTest {
         val f = Fixture()
         val yesterday = f.today.minusDays(1)
         f.progress = ScreenTimeProgress(lastSentDay = yesterday)
-        f.results.addAll(listOf(ScreenTimeApiResult.Timeout, ScreenTimeApiResult.NetworkError,
-            ScreenTimeApiResult.Retryable(503), ScreenTimeApiResult.Unauthorized))
+        f.results.addAll(listOf(DevicePostResult.Timeout, DevicePostResult.NetworkError,
+            DevicePostResult.Retryable(503), DevicePostResult.Unauthorized))
         repeat(3) { assertEquals(SyncOutcome.RETRY, f.run()) }
         assertEquals(SyncOutcome.COMPLETE, f.run())
         assertEquals("old", f.revoked)
@@ -102,7 +101,7 @@ class ScreenTimeSyncTest {
         val f = Fixture()
         val last = f.today.minusDays(2)
         f.progress = ScreenTimeProgress(lastSentDay = last)
-        f.results.addAll(listOf(ScreenTimeApiResult.Dropped(422), ScreenTimeApiResult.NetworkError))
+        f.results.addAll(listOf(DevicePostResult.Dropped(422), DevicePostResult.NetworkError))
         assertEquals(SyncOutcome.RETRY, f.run())
         assertEquals(last, f.progress.lastSentDay)
         assertEquals(last.plusDays(1), f.progress.finalizeFrom)
@@ -113,7 +112,7 @@ class ScreenTimeSyncTest {
     @Test fun firstFailedLiveSnapshotSurvivesMidnightAndIsFollowedByFinalTotals() = runTest {
         val f = Fixture()
         val yesterday = f.today
-        f.results.add(ScreenTimeApiResult.Unauthorized)
+        f.results.add(DevicePostResult.Unauthorized)
         f.run()
         f.today = yesterday.plusDays(1)
         f.run("fresh")
@@ -125,7 +124,7 @@ class ScreenTimeSyncTest {
 
     @Test fun sameDayRecoverySendsPendingThenTheLatestMeasurement() = runTest {
         val f = Fixture()
-        f.results.add(ScreenTimeApiResult.Timeout)
+        f.results.add(DevicePostResult.Timeout)
         assertEquals(SyncOutcome.RETRY, f.run())
         f.hour++
         assertEquals(SyncOutcome.COMPLETE, f.run())
@@ -134,5 +133,21 @@ class ScreenTimeSyncTest {
         assertEquals(times[0], times[1])
         assertNotEquals(times[1], times[2])
         assertEquals(f.today, f.progress.lastSentDay)
+    }
+
+    @Test fun queuedSnapshotInLegacyZoneIsRecollectedForTheContractDay() = runTest {
+        val legacy = Fixture()
+        legacy.results.add(DevicePostResult.NetworkError)
+        legacy.run()
+        val upgraded = Fixture(ISTANBUL_ZONE)
+        upgraded.today = legacy.today.plusDays(1)
+        upgraded.progress = legacy.progress
+
+        assertEquals(SyncOutcome.COMPLETE, upgraded.run())
+        assertEquals(listOf(legacy.today, upgraded.today), upgraded.days)
+        assertEquals(listOf(ISTANBUL_ZONE.id, ISTANBUL_ZONE.id),
+            upgraded.requests.map { it.getString("timezone") })
+        assertEquals(upgraded.midnight(legacy.today) to upgraded.midnight(upgraded.today),
+            upgraded.historicalReads.single())
     }
 }
