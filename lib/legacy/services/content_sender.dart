@@ -37,6 +37,12 @@ class FlushResult {
   });
 }
 
+/// Legacy browser uploader.
+///
+/// Browser capture upload, page-image upload and block-command execution now live in
+/// the native CaptureAccessibilityService. GidaRuntime no longer listens to browser
+/// capture events or calls enqueueContent/flushBatch; this class is retained only for
+/// enrollment/health/auth helpers used by the pairing flow.
 class ContentSender {
   String serverUrl;
   final Dio _dio;
@@ -103,9 +109,7 @@ class ContentSender {
     if (savedServerUrl != null && savedServerUrl.trim().isNotEmpty) {
       updateServerUrl(savedServerUrl);
     }
-    if (isEnrolled) {
-      _restartFlushTimer();
-    } else {
+    if (!isEnrolled) {
       _flushTimer?.cancel();
       _flushTimer = null;
     }
@@ -159,7 +163,6 @@ class ContentSender {
           token = newToken;
           deviceId = newDeviceId;
           this.deviceName = deviceName.trim();
-          _restartFlushTimer();
           onStateChanged?.call();
 
           return EnrollResult(

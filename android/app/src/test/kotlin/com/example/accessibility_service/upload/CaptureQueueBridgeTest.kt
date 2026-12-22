@@ -81,6 +81,30 @@ class CaptureQueueBridgeTest {
     }
 
     @Test
+    fun uploadedOutcomeWithSkippedEventsProgressesQueueWithoutRetryStorm() = runTest {
+        val queue = FakeCaptureQueue().apply { recordCount = 2 }
+        val uploader = FakeCaptureUploader(config = UploadRuntimeConfig(2, 5)) {
+            queue.recordCount = 0
+            UploadOutcome.Uploaded(
+                accepted = 1,
+                skipped = 1,
+                acknowledgment = com.example.accessibility_service.persistence.AcknowledgeResult.FullyAcknowledged,
+            )
+        }
+        val bridge = bridge(queue, uploader)
+
+        bridge.onServiceStarted()
+        runCurrent()
+        assertEquals(1, uploader.calls)
+        assertEquals(0, queue.recordCount)
+
+        advanceTimeBy(600_000)
+        runCurrent()
+        assertEquals(1, uploader.calls)
+        bridge.close()
+    }
+
+    @Test
     fun noTokenDoesNotStormAndWaitsForReauthSignal() = runTest {
         val queue = FakeCaptureQueue()
         val uploader = FakeCaptureUploader(config = UploadRuntimeConfig(2, 5)) { UploadOutcome.NoValidToken }
@@ -340,6 +364,7 @@ class CaptureQueueBridgeTest {
         nodes = emptyList(),
         isTargetApp = true,
         isSupportedEventType = true,
+        eventId = "00000000-0000-4000-8000-${name.hashCode().toLong().let { (it and 0xFFFFFFFFL) % 1_000_000_000_000L }.toString().padStart(12, '0')}",
     )
 }
 

@@ -3,6 +3,7 @@ package com.example.accessibility_service.screenshot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -23,16 +24,18 @@ class ScreenshotApiClientTest {
 
     @Test
     fun successfulUploadSendsCorrectMultipartData() = runTest {
-        val connection = RecordingConnection(200)
+        val connection = RecordingConnection(201)
         val client = MultipartScreenshotApiClient(
             ioDispatcher = Dispatchers.Unconfined,
             connectionFactory = { connection }
         )
 
-        val testFile = tempFolder.newFile("test_screenshot.jpg").apply {
+        val eventId = "11111111-1111-4111-8111-111111111111"
+        val testFile = tempFolder.newFile("com.example.app_1797926400000_$eventId.jpg").apply {
             writeBytes("fake-jpeg-data".toByteArray())
         }
-        val queuedScreenshot = QueuedScreenshot("id_123", testFile, "com.example.app")
+        val queuedScreenshot = QueuedScreenshot("id_123", testFile, "com.example.app", eventId)
+        assertEquals("com.example.app_1797926400000_$eventId.jpg", queuedScreenshot.uploadFileName)
 
         val result = client.uploadScreenshot("secret-token", queuedScreenshot)
 
@@ -44,12 +47,45 @@ class ScreenshotApiClientTest {
         val writtenBody = connection.written.toString(StandardCharsets.UTF_8.name())
         assertTrue(writtenBody.contains("name=\"packageName\""))
         assertTrue(writtenBody.contains("com.example.app"))
-        assertTrue(writtenBody.contains("name=\"screenshot\"; filename=\"test_screenshot.jpg\""))
+        assertTrue(writtenBody.contains("name=\"eventId\""))
+        assertTrue(writtenBody.contains(eventId))
+        assertFalse(writtenBody.contains("name=\"package_name\""))
+        assertTrue(writtenBody.contains("name=\"screenshot\"; filename=\"com.example.app_1797926400000_$eventId.jpg\""))
         assertTrue(writtenBody.contains("Content-Type: image/jpeg"))
         assertTrue(writtenBody.contains("fake-jpeg-data"))
         
         assertTrue(connection.outputClosed)
         assertTrue(connection.disconnected)
+    }
+
+    @Test
+    fun legacyQueuedFileStillUploadsWithContractFilenameAndStableEventId() = runTest {
+        val connection = RecordingConnection(201)
+        val client = MultipartScreenshotApiClient(
+            ioDispatcher = Dispatchers.Unconfined,
+            connectionFactory = { connection },
+        )
+        val eventId = "22222222-2222-4222-8222-222222222222"
+        val testFile = tempFolder.newFile("legacy.jpg").apply { writeBytes("jpeg".toByteArray()) }
+        val queuedScreenshot = QueuedScreenshot(
+            id = "legacy",
+            file = testFile,
+            packageName = "com.android.chrome",
+            eventId = eventId,
+            capturedAtMillis = 1797926400123L,
+        )
+
+        val result = client.uploadScreenshot("secret-token", queuedScreenshot)
+
+        assertEquals(ScreenshotUploadResult.Success, result)
+        val writtenBody = connection.written.toString(StandardCharsets.UTF_8.name())
+        assertTrue(writtenBody.contains("name=\"eventId\""))
+        assertTrue(writtenBody.contains(eventId))
+        assertTrue(
+            writtenBody.contains(
+                "name=\"screenshot\"; filename=\"com.android.chrome_1797926400123_$eventId.jpg\"",
+            ),
+        )
     }
 
     @Test
@@ -98,18 +134,28 @@ class ScreenshotApiClientTest {
     }
 
     @Test
-    fun otherHttpErrorReturnsOtherHttpErrorResult() = runTest {
-        val connection = RecordingConnection(400)
-        val client = MultipartScreenshotApiClient(
-            ioDispatcher = Dispatchers.Unconfined,
-            connectionFactory = { connection }
+    fun mapsContractErrorStatusesToDistinctResults() = runTest {
+        val cases = listOf(
+            400 to ScreenshotUploadResult.BadRequest,
+            403 to ScreenshotUploadResult.Forbidden,
+            405 to ScreenshotUploadResult.OtherHttpError(405),
+            413 to ScreenshotUploadResult.TooLarge,
+            422 to ScreenshotUploadResult.Unprocessable,
+            429 to ScreenshotUploadResult.RateLimited,
+            503 to ScreenshotUploadResult.ServerError(503),
         )
         val testFile = tempFolder.newFile("test_screenshot.jpg")
-        
-        val result = client.uploadScreenshot("token", QueuedScreenshot("id1", testFile, "pkg"))
-        
-        assertEquals(ScreenshotUploadResult.OtherHttpError(400), result)
-        assertTrue(connection.disconnected)
+
+        for ((status, expected) in cases) {
+            val connection = RecordingConnection(status)
+            val client = MultipartScreenshotApiClient(
+                ioDispatcher = Dispatchers.Unconfined,
+                connectionFactory = { connection },
+            )
+            val result = client.uploadScreenshot("token", QueuedScreenshot("id1", testFile, "pkg"))
+            assertEquals(expected, result)
+            assertTrue(connection.disconnected)
+        }
     }
 }
 

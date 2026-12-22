@@ -1,9 +1,11 @@
 package com.example.accessibility_service.upload
 
+import com.example.accessibility_service.networking.BlockSiteCommand
 import com.example.accessibility_service.networking.CapturesApiResult
 import com.example.accessibility_service.networking.CapturesConfig
 import com.example.accessibility_service.networking.CapturesResponse
 import com.example.accessibility_service.networking.InvalidRequestReason
+import com.example.accessibility_service.networking.RawCaptureCommand
 import com.example.accessibility_service.persistence.AcknowledgeResult
 import com.example.accessibility_service.persistence.QueueBatchToken
 import com.example.accessibility_service.persistence.QueuedCapture
@@ -130,20 +132,196 @@ class UploadCoordinatorTest {
     }
 
     @Test
-    fun successWithSkippedStillAcknowledgesEntirePeekedBatch() = runTest {
-        val queue = FakeQueue(batchOf(capture(1), capture(2), capture(3)))
+    fun partialAcknowledgementStillAcknowledgesBatchAndReportsSkippedCount() = runTest {
+        // Backend returns 200 with accepted + skipped == sent count. Accepted rows are already
+        // stored, so replaying the batch would duplicate them; it must be acknowledged.
+        for (counts in listOf(2 to 1, 1 to 2, 0 to 3)) {
+            val queue = FakeQueue(batchOf(capture(1), capture(2), capture(3)))
+            val outcome = coordinator(
+                FakeTokenStore("token"),
+                queue,
+                FakeClient(success(accepted = counts.first, skipped = counts.second)),
+            ).requestUpload()
+
+            assertEquals(
+                UploadOutcome.Uploaded(counts.first, counts.second, AcknowledgeResult.FullyAcknowledged),
+                outcome,
+            )
+            assertEquals(1, queue.acknowledgeCalls)
+        }
+    }
+
+    @Test
+    fun appliesBlockUrlSnapshotFromSuccessfulCaptureResponse() = runTest {
+        val queue = FakeQueue(batchOf(capture()))
+        val commands = listOf(
+            RawCaptureCommand(
+                """{"type":"block_url","id":"11111111-1111-4111-8111-111111111111","domain":"blocked.example","reason":"Gambling"}""",
+            ),
+            RawCaptureCommand(
+                """{"type":"block_url","id":"22222222-2222-4222-8222-222222222222","domain":"plain.example"}""",
+            ),
+            RawCaptureCommand("""{"type":"unknown","id":"33333333-3333-4333-8333-333333333333","domain":"ignored.example"}"""),
+        )
+        val client = FakeClient(success(commands = commands))
+        val snapshots = mutableListOf<List<BlockSiteCommand>>()
 
         val outcome = coordinator(
             FakeTokenStore("token"),
             queue,
-            FakeClient(success(accepted = 2, skipped = 1)),
+            client,
+            onBlockSnapshot = { snapshot -> snapshots += snapshot },
         ).requestUpload()
 
+        assertTrue(outcome is UploadOutcome.Uploaded)
         assertEquals(
-            UploadOutcome.Uploaded(2, 1, AcknowledgeResult.FullyAcknowledged),
-            outcome,
+            listOf(
+                listOf(
+                    BlockSiteCommand("11111111-1111-4111-8111-111111111111", "blocked.example", "Gambling"),
+                    BlockSiteCommand("22222222-2222-4222-8222-222222222222", "plain.example", "Bu site engellendi"),
+                ),
+            ),
+            snapshots,
         )
         assertEquals(1, queue.acknowledgeCalls)
+    }
+
+    @Test
+    fun emptyCommandsSnapshotClearsAllBlocksThroughSingleCallback() = runTest {
+        val queue = FakeQueue(batchOf(capture()))
+        val snapshots = mutableListOf<List<BlockSiteCommand>>()
+
+        val outcome = coordinator(
+            FakeTokenStore("token"),
+            queue,
+            FakeClient(success(commands = emptyList())),
+            onBlockSnapshot = { snapshot -> snapshots += snapshot },
+        ).requestUpload()
+
+        assertTrue(outcome is UploadOutcome.Uploaded)
+        assertEquals(listOf(emptyList<BlockSiteCommand>()), snapshots)
+        assertEquals(1, queue.acknowledgeCalls)
+    }
+
+    @Test
+    fun missingCommandsSnapshotDoesNotInvokeBlockHandler() = runTest {
+        val queue = FakeQueue(batchOf(capture()))
+        val snapshots = mutableListOf<List<BlockSiteCommand>>()
+
+        val outcome = coordinator(
+            FakeTokenStore("token"),
+            queue,
+            FakeClient(success(commands = null)),
+            onBlockSnapshot = { snapshot -> snapshots += snapshot },
+        ).requestUpload()
+
+        assertTrue(outcome is UploadOutcome.Uploaded)
+        assertEquals(emptyList<List<BlockSiteCommand>>(), snapshots)
+        assertEquals(1, queue.acknowledgeCalls)
+    }
+
+    @Test
+    fun unknownOrMalformedCommandsStillReplacePolicyWithEmptySnapshot() = runTest {
+        val queue = FakeQueue(batchOf(capture()))
+        val snapshots = mutableListOf<List<BlockSiteCommand>>()
+        val commands = listOf(
+            RawCaptureCommand("""{"type":"unknown","domain":"ignored.example"}"""),
+            RawCaptureCommand("{not-json"),
+        )
+
+        val outcome = coordinator(
+            FakeTokenStore("token"),
+            queue,
+            FakeClient(success(commands = commands)),
+            onBlockSnapshot = { snapshot -> snapshots += snapshot },
+        ).requestUpload()
+
+        assertTrue(outcome is UploadOutcome.Uploaded)
+        assertEquals(listOf(emptyList<BlockSiteCommand>()), snapshots)
+        assertEquals(1, queue.acknowledgeCalls)
+    }
+
+    @Test
+    fun blockSnapshotHandlerFailureDoesNotAbortUploadOrAcknowledgement() = runTest {
+        val queue = FakeQueue(batchOf(capture()))
+        val commands = listOf(
+            RawCaptureCommand(
+                """{"type":"block_url","id":"11111111-1111-4111-8111-111111111111","domain":"first.example","reason":"Drugs"}""",
+            ),
+            RawCaptureCommand(
+                """{"type":"block_url","id":"22222222-2222-4222-8222-222222222222","domain":"second.example","reason":"Fraud"}""",
+            ),
+        )
+        val received = mutableListOf<List<BlockSiteCommand>>()
+
+        val outcome = coordinator(
+            FakeTokenStore("token"),
+            queue,
+            FakeClient(success(commands = commands)),
+            onBlockSnapshot = { snapshot ->
+                received += snapshot
+                error("handler failure")
+            },
+        ).requestUpload()
+
+        assertTrue(outcome is UploadOutcome.Uploaded)
+        assertEquals(1, received.size)
+        assertEquals(2, received.single().size)
+        assertEquals(1, queue.acknowledgeCalls)
+    }
+
+    @Test
+    fun nonSuccessResponsesDoNotApplyBlockSnapshot() = runTest {
+        val apiResults = listOf(
+            CapturesApiResult.Unauthorized,
+            CapturesApiResult.Unprocessable,
+            CapturesApiResult.ServiceUnavailable,
+            CapturesApiResult.RetryableServerError(500),
+            CapturesApiResult.Timeout,
+            CapturesApiResult.NetworkError(IllegalStateException("offline")),
+            CapturesApiResult.InvalidResponse("bad response"),
+        )
+
+        for (apiResult in apiResults) {
+            val queue = FakeQueue(batchOf(capture()))
+            val snapshots = mutableListOf<List<BlockSiteCommand>>()
+            coordinator(
+                FakeTokenStore("token"),
+                queue,
+                FakeClient(apiResult),
+                onBlockSnapshot = { snapshot -> snapshots += snapshot },
+            ).requestUpload()
+
+            assertEquals(emptyList<List<BlockSiteCommand>>(), snapshots)
+        }
+    }
+
+    @Test
+    fun partialAcknowledgementStillAppliesSnapshotAndAcknowledgesBatch() = runTest {
+        val queue = FakeQueue(batchOf(capture()))
+        val snapshots = mutableListOf<List<BlockSiteCommand>>()
+
+        val outcome = coordinator(
+            FakeTokenStore("token"),
+            queue,
+            FakeClient(success(accepted = 0, skipped = 1, commands = listOf(
+                RawCaptureCommand(
+                    """{"type":"block_url","id":"11111111-1111-4111-8111-111111111111","domain":"blocked.example"}""",
+                ),
+            ))),
+            onBlockSnapshot = { snapshot -> snapshots += snapshot },
+        ).requestUpload()
+
+        assertEquals(UploadOutcome.Uploaded(0, 1, AcknowledgeResult.FullyAcknowledged), outcome)
+        assertEquals(1, queue.acknowledgeCalls)
+        assertEquals(
+            listOf(
+                listOf(
+                    BlockSiteCommand("11111111-1111-4111-8111-111111111111", "blocked.example", "Bu site engellendi"),
+                ),
+            ),
+            snapshots,
+        )
     }
 
     @Test
@@ -410,19 +588,29 @@ class UploadCoordinatorTest {
         queue: FakeQueue,
         client: FakeClient,
         notificationManager: com.example.accessibility_service.notification.AppNotificationManager? = null,
-    ) = UploadCoordinator(tokenStore, queue, client, notificationManager = notificationManager)
+        onBlockSnapshot: (List<BlockSiteCommand>) -> Unit = { _ -> },
+    ) = UploadCoordinator(
+        tokenStore,
+        queue,
+        client,
+        notificationManager = notificationManager,
+        onBlockSnapshot = onBlockSnapshot,
+    )
 
     private fun success(
         accepted: Int = 1,
         skipped: Int = 0,
+        duplicates: Int = 0,
         batchSize: Int = 30,
         flushSeconds: Int = 20,
+        commands: List<RawCaptureCommand>? = emptyList(),
     ): CapturesApiResult.Success = CapturesApiResult.Success(
         CapturesResponse(
             accepted = accepted,
             skipped = skipped,
             config = CapturesConfig(batchSize, flushSeconds),
-            commands = emptyList(),
+            commands = commands,
+            duplicates = duplicates,
         ),
     )
 

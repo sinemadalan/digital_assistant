@@ -65,42 +65,38 @@ class ScreenshotUploadCoordinatorTest {
     }
 
     @Test
-    fun notFoundHaltsWithoutAcknowledging() = runTest {
+    fun notFoundRetainsBrowserImageAndPausesUntilTokenChanges() = runTest {
         val store = newStore()
         store.installFreshToken("valid-token")
-        val queue = FakeScreenshotQueue(QueuedScreenshot("id1", File("test.jpg"), "pkg"))
+        val queue = FakeScreenshotQueue(QueuedScreenshot("id1", File("test.jpg"), "com.android.chrome"))
         val client = FakeScreenshotApiClient(ScreenshotUploadResult.NotFound)
         val coordinator = ScreenshotUploadCoordinator(store, queue, client) { }
 
         coordinator.requestUpload()
-
-        assertEquals(1, client.uploadCalls)
-        assertEquals(0, queue.acknowledgeCalls)
-    }
-
-    @Test
-    fun otherHttpErrorDiscardsScreenshot() = runTest {
-        val store = newStore()
-        store.installFreshToken("valid-token")
-        val queue = FakeScreenshotQueue(QueuedScreenshot("id1", File("test.jpg"), "pkg"))
-        val client = FakeScreenshotApiClient(ScreenshotUploadResult.OtherHttpError(400))
-        val coordinator = ScreenshotUploadCoordinator(store, queue, client) { }
-
         coordinator.requestUpload()
 
         assertEquals(1, client.uploadCalls)
+        assertEquals(0, queue.acknowledgeCalls)
+
+        // A fresh pairing/re-auth introduces a new token, which clears the route pause.
+        client.result = ScreenshotUploadResult.Success
+        store.installFreshToken("new-token")
+        coordinator.requestUpload()
+
+        assertEquals(2, client.uploadCalls)
         assertEquals(1, queue.acknowledgeCalls)
         assertEquals("id1", queue.lastAcknowledgedId)
     }
 
     @Test
-    fun otherHttpError404HaltsWithoutAcknowledging() = runTest {
+    fun forbiddenRetainsScreenshotAndPausesForCurrentToken() = runTest {
         val store = newStore()
         store.installFreshToken("valid-token")
         val queue = FakeScreenshotQueue(QueuedScreenshot("id1", File("test.jpg"), "pkg"))
-        val client = FakeScreenshotApiClient(ScreenshotUploadResult.OtherHttpError(404))
+        val client = FakeScreenshotApiClient(ScreenshotUploadResult.Forbidden)
         val coordinator = ScreenshotUploadCoordinator(store, queue, client) { }
 
+        coordinator.requestUpload()
         coordinator.requestUpload()
 
         assertEquals(1, client.uploadCalls)
@@ -108,13 +104,12 @@ class ScreenshotUploadCoordinatorTest {
     }
 
     @Test
-    fun retryableErrorsHaltWithoutAcknowledging() = runTest {
+    fun permanentBadRequestTooLargeAndUnprocessableDiscardScreenshot() = runTest {
         val errors = listOf(
-            ScreenshotUploadResult.NetworkError(IOException("test")),
-            ScreenshotUploadResult.Timeout,
-            ScreenshotUploadResult.ServerError(500)
+            ScreenshotUploadResult.BadRequest,
+            ScreenshotUploadResult.TooLarge,
+            ScreenshotUploadResult.Unprocessable,
         )
-
         for (error in errors) {
             val store = newStore()
             store.installFreshToken("valid-token")
@@ -125,7 +120,61 @@ class ScreenshotUploadCoordinatorTest {
             coordinator.requestUpload()
 
             assertEquals(1, client.uploadCalls)
+            assertEquals(1, queue.acknowledgeCalls)
+            assertEquals("id1", queue.lastAcknowledgedId)
+        }
+    }
+
+    @Test
+    fun routeMismatchOtherHttpErrorHaltsWithoutAcknowledging() = runTest {
+        val store = newStore()
+        store.installFreshToken("valid-token")
+        val queue = FakeScreenshotQueue(QueuedScreenshot("id1", File("test.jpg"), "pkg"))
+        val client = FakeScreenshotApiClient(ScreenshotUploadResult.OtherHttpError(405))
+        val coordinator = ScreenshotUploadCoordinator(store, queue, client) { }
+
+        coordinator.requestUpload()
+
+        assertEquals(1, client.uploadCalls)
+        assertEquals(0, queue.acknowledgeCalls)
+    }
+
+    @Test
+    fun retryableErrorsRetainScreenshotAndApplyBackoff() = runTest {
+        val errors = listOf(
+            ScreenshotUploadResult.NetworkError(IOException("test")),
+            ScreenshotUploadResult.Timeout,
+            ScreenshotUploadResult.ServerError(503),
+            ScreenshotUploadResult.RateLimited,
+        )
+
+        for (error in errors) {
+            var now = 1_000_000L
+            val store = newStore()
+            store.installFreshToken("valid-token")
+            val queue = FakeScreenshotQueue(QueuedScreenshot("id1", File("test.jpg"), "pkg"))
+            val client = FakeScreenshotApiClient(error)
+            val logs = mutableListOf<String>()
+            val coordinator = ScreenshotUploadCoordinator(
+                tokenStore = store,
+                queue = queue,
+                apiClient = client,
+                nowMillis = { now },
+                logger = logs::add,
+            )
+
+            coordinator.requestUpload()
+            coordinator.requestUpload()
+
+            assertEquals(1, client.uploadCalls)
             assertEquals(0, queue.acknowledgeCalls)
+            assertTrue(logs.any { it == "Retry scheduled in 20s" })
+
+            now += 20_000L
+            client.result = ScreenshotUploadResult.Success
+            coordinator.requestUpload()
+            assertEquals(2, client.uploadCalls)
+            assertEquals(1, queue.acknowledgeCalls)
         }
     }
 
@@ -158,7 +207,7 @@ private class FakeScreenshotQueue(
 }
 
 private class FakeScreenshotApiClient(
-    private val result: ScreenshotUploadResult
+    var result: ScreenshotUploadResult
 ) : ScreenshotApiClient {
     var uploadCalls = 0
 
@@ -186,7 +235,7 @@ private class FakePreferencesDataStore : DataStore<Preferences> {
 
 private class FakeTokenCipher : TokenCipher {
     override fun encrypt(token: String): EncryptedToken = EncryptedToken(
-        ciphertext = "encrypted:\$token",
+        ciphertext = "encrypted:$token",
         iv = "test-iv",
     )
 

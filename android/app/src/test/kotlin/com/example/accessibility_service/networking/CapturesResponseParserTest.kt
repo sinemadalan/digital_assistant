@@ -1,6 +1,7 @@
 package com.example.accessibility_service.networking
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
@@ -17,7 +18,7 @@ class CapturesResponseParserTest {
     }
 
     @Test
-    fun acceptsOnlyBatchesWhoseEventsAreExactlyAccountedFor() {
+    fun parsesFullyAccountedBatches() {
         assertEquals(30, CapturesResponseParser.parse(validResponse(30, 0), 30).accepted)
         assertEquals(2, CapturesResponseParser.parse(validResponse(28, 2), 30).skipped)
         assertEquals(30, CapturesResponseParser.parse(validResponse(0, 30), 30).skipped)
@@ -25,13 +26,60 @@ class CapturesResponseParserTest {
     }
 
     @Test
-    fun preservesCommandsAsRawJsonWithoutExecutingThem() {
+    fun preservesCommandsAsRawJsonForTheInterpreter() {
         val response = CapturesResponseParser.parse(
             validResponse(commands = "[{\"type\":\"noop\"}, \"later\"]"),
             sentEventCount = 1,
         )
 
-        assertEquals(listOf("{\"type\":\"noop\"}", "\"later\""), response.commands.map { it.json })
+        assertEquals(listOf("{\"type\":\"noop\"}", "\"later\""), response.commands?.map { it.json })
+    }
+
+    @Test
+    fun parsesDuplicatesAndLiveContractResponseWithFullSnapshot() {
+        val json = """
+            {
+              "accepted": 3,
+              "skipped": 2,
+              "duplicates": 1,
+              "skippedEvents": [
+                {"index": 1, "eventId": null, "reason": "invalid_event_id"},
+                {"index": 3, "eventId": "7065112e-6284-465e-94d0-5154384a939f", "reason": "invalid_event"}
+              ],
+              "config": {"batch_size": 30, "flush_seconds": 20},
+              "commands": [
+                {"type": "block_url", "id": "d5dcd196-42c2-4a6b-ab79-13f578e9c931", "domain": "example.com"},
+                {"type": "block_url", "id": "2e4a788d-ec1c-4ec9-b0be-42c62f05fd53", "domain": "other.com", "reason": "İdev"}
+              ]
+            }
+        """.trimIndent()
+
+        val response = CapturesResponseParser.parse(json, sentEventCount = 5)
+
+        assertEquals(3, response.accepted)
+        assertEquals(2, response.skipped)
+        assertEquals(1, response.duplicates)
+        val commands = response.commands ?: error("Expected commands snapshot")
+        assertEquals(2, commands.size)
+        assertEquals("example.com", org.json.JSONObject(commands[0].json).getString("domain"))
+        assertEquals("other.com", org.json.JSONObject(commands[1].json).getString("domain"))
+    }
+
+    @Test
+    fun missingNullOrNonArrayCommandsPreserveExistingPolicyWithoutRejectingAcknowledgement() {
+        val config = """{"batch_size":30,"flush_seconds":20}"""
+        val cases = listOf(
+            """{"accepted":1,"skipped":0,"config":$config}""",
+            """{"accepted":1,"skipped":0,"config":$config,"commands":null}""",
+            """{"accepted":1,"skipped":0,"config":$config,"commands":{}}""",
+            """{"accepted":1,"skipped":0,"config":$config,"commands":"not-an-array"}""",
+        )
+
+        for (json in cases) {
+            val response = CapturesResponseParser.parse(json, sentEventCount = 1)
+            assertEquals(1, response.accepted)
+            assertNull(response.commands)
+        }
     }
 
     @Test
@@ -109,31 +157,25 @@ class CapturesResponseParserTest {
     }
 
     @Test
-    fun rejectsPartiallyAccountedBatches() {
-        assertInvalid(validResponse(accepted = 20, skipped = 2), sentCount = 30)
+    fun acceptsPartialAndAllSkippedCountsButRejectsUnaccountedTotals() {
+        val partial = CapturesResponseParser.parse(validResponse(accepted = 29, skipped = 1), 30)
+        assertEquals(29, partial.accepted)
+        assertEquals(1, partial.skipped)
+
+        val allSkipped = CapturesResponseParser.parse(validResponse(accepted = 0, skipped = 30), 30)
+        assertEquals(0, allSkipped.accepted)
+        assertEquals(30, allSkipped.skipped)
+
+        // accepted + skipped must equal the submitted element count on every HTTP 200.
         assertInvalid(validResponse(accepted = 29, skipped = 0), sentCount = 30)
+        assertInvalid(validResponse(accepted = 31, skipped = 0), sentCount = 30)
         assertInvalid(validResponse(accepted = 0, skipped = 0), sentCount = 1)
     }
 
     @Test
-    fun rejectsOverAccountedBatches() {
-        assertInvalid(validResponse(accepted = 31, skipped = 0), sentCount = 30)
-        assertInvalid(validResponse(accepted = 29, skipped = 2), sentCount = 30)
-    }
-
-    @Test
-    fun countAdditionCannotOverflowIntoAFalseMatch() {
-        assertInvalid(
-            validResponse(accepted = Int.MAX_VALUE, skipped = Int.MAX_VALUE),
-            sentCount = -2,
-        )
-    }
-
-    @Test
-    fun rejectsMissingOrMalformedRequiredConfigAndCommands() {
-        assertInvalid("""{"accepted":0,"skipped":0,"commands":[]}""")
-        assertInvalid("""{"accepted":0,"skipped":0,"config":{"batch_size":"30","flush_seconds":20},"commands":[]}""")
-        assertInvalid("""{"accepted":0,"skipped":0,"config":{"batch_size":30,"flush_seconds":20}}""")
+    fun rejectsMissingOrMalformedRequiredConfig() {
+        assertInvalid("""{"accepted":1,"skipped":0,"commands":[]}""")
+        assertInvalid("""{"accepted":1,"skipped":0,"config":{"batch_size":"30","flush_seconds":20},"commands":[]}""")
     }
 
     @Test

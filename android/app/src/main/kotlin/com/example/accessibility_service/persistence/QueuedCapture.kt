@@ -1,6 +1,7 @@
 package com.example.accessibility_service.persistence
 
 import com.example.accessibility_service.Util.BoundsInScreen
+import java.util.UUID
 
 data class QueuedCapture(
     val packageName: String,
@@ -13,6 +14,10 @@ data class QueuedCapture(
     val isSupportedEventType: Boolean,
     val rootPackageName: String? = null,
     val windowBoundsInScreen: BoundsInScreen? = null,
+    /** Null/absent means the social-app payload; "web" selects the browser payload contract. */
+    val sourceType: String? = null,
+    /** Stable per-capture UUID so a retried batch keeps the same eventId. */
+    val eventId: String = UUID.randomUUID().toString(),
 )
 
 data class QueuedCaptureNode(

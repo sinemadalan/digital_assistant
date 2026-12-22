@@ -31,6 +31,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
+import com.example.accessibility_service.blocking.BlockedSiteMatcher
+import com.example.accessibility_service.blocking.BlockedSiteStore
 import com.example.accessibility_service.deviceapps.DeviceAppsSyncWorker
 import com.example.accessibility_service.limits.AppLimitsRuntime
 import com.example.accessibility_service.limits.LimitForegroundState
@@ -41,9 +43,13 @@ import com.example.accessibility_service.notification.NotificationPollingControl
 import com.example.accessibility_service.notification.NotificationStreamRunner
 import com.example.accessibility_service.notification.notificationPollingController
 import com.example.accessibility_service.notification.notificationStreamRunner
+import com.example.accessibility_service.networking.BlockSiteCommand
+import com.example.accessibility_service.networking.CaptureCommandInterpreter
 import com.example.accessibility_service.networking.CapturesApiClient
 import com.example.accessibility_service.persistence.PersistentEventQueue
+import com.example.accessibility_service.persistence.QueuedCapture
 import com.example.accessibility_service.upload.AccessibilityCaptureMapper
+import com.example.accessibility_service.upload.BrowserCaptureMapper
 import com.example.accessibility_service.upload.CaptureInitializationBuffer
 import com.example.accessibility_service.upload.CaptureSubmissionResult
 import com.example.accessibility_service.upload.CaptureQueueBridge
@@ -60,7 +66,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import com.example.accessibility_service.screenshot.PersistentBrowserImageQueue
 import com.example.accessibility_service.screenshot.PersistentScreenshotQueue
 import com.example.accessibility_service.screenshot.ScreenshotUploadCoordinator
 import com.example.accessibility_service.screenshot.MultipartScreenshotApiClient
@@ -75,7 +84,6 @@ import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
 
 object AccessibilityState {
     private val _isServiceRunning = MutableStateFlow(false)
@@ -111,6 +119,11 @@ class CaptureAccessibilityService : AccessibilityService() {
 
     @Volatile
     private var screenshotUploadCoordinator: ScreenshotUploadCoordinator? = null
+    @Volatile
+    private var browserImageQueue: PersistentBrowserImageQueue? = null
+    @Volatile
+    private var browserImageUploadCoordinator: ScreenshotUploadCoordinator? = null
+    private var authRevocationJob: Job? = null
     @Volatile
     private var notificationPolling: NotificationPollingController? = null
     private var notificationStream: NotificationStreamRunner? = null
@@ -160,10 +173,16 @@ class CaptureAccessibilityService : AccessibilityService() {
     private val debounceHandler = Handler(Looper.getMainLooper())
     private var pendingRunnable: Runnable? = null
     private val debounceDelay = 1200L
-    private val ioExecutor = Executors.newSingleThreadExecutor()
 
     // Yerel kara liste (normalize edilmiş URL/host -> engellenme sebebi)
     private val blockedSites = ConcurrentHashMap<String, String>()
+    private val blockedSitesLock = Any()
+    private val blockedSiteStore by lazy { BlockedSiteStore(applicationContext) }
+    private val nativeTokenStore by lazy { NativeTokenStore(applicationContext) }
+    private val blockedSitesPersistMutex = Mutex()
+    private val blacklistGeneration = AtomicLong(0)
+    @Volatile
+    private var blacklistRestoreJob: Job? = null
 
     // Yarış durumu (Race Condition) koruması için canlı durum değişkenleri
     @Volatile
@@ -200,6 +219,7 @@ class CaptureAccessibilityService : AccessibilityService() {
 
         fun notifyAuthTokenAvailable() {
             activeService?.captureQueueBridge?.onAuthTokenAvailable()
+            activeService?.requestBrowserImageUpload()
         }
 
         fun notifyNotificationPermissionAvailable() {
@@ -232,6 +252,8 @@ class CaptureAccessibilityService : AccessibilityService() {
         AccessibilityState.setRunning(true)
         activeService = this
         Log.i(TAG, "Capture accessibility service connected")
+        startAuthRevocationWatcher()
+        blacklistRestoreJob = serviceScope.launch { restoreBlockedSites() }
         serviceScope.launch { DeviceAppsSyncWorker.scheduleIfEnrolled(applicationContext) }
         appLimits.requestRefresh()
         if (limitsMonitoringJob == null) {
@@ -269,6 +291,8 @@ class CaptureAccessibilityService : AccessibilityService() {
         stopLimitsMonitoring()
         notificationStream?.close()
         notificationPolling?.stop()
+        authRevocationJob?.cancel()
+        authRevocationJob = null
         AccessibilityState.setRunning(false)
         if (activeService === this) activeService = null
         return super.onUnbind(intent)
@@ -279,6 +303,8 @@ class CaptureAccessibilityService : AccessibilityService() {
         removeBlockOverlay()
         notificationStream?.close()
         notificationPolling?.close()
+        authRevocationJob?.cancel()
+        authRevocationJob = null
         // Catch-all for when the service is destroyed
         AccessibilityState.setRunning(false)
         if (activeService === this) activeService = null
@@ -290,6 +316,8 @@ class CaptureAccessibilityService : AccessibilityService() {
             persistentQueue = null
             screenshotQueue = null
             screenshotUploadCoordinator = null
+            browserImageQueue = null
+            browserImageUploadCoordinator = null
             resources
         }
         debounceJobs.values.forEach { it.cancel() }
@@ -351,31 +379,31 @@ class CaptureAccessibilityService : AccessibilityService() {
 
         if (browserPackages.contains(packageName)){
             parsingBrowser=true;
-            return handleBrowser(event)
+            return handleBrowser(event, packageName)
         }
         //else
         if (parsingBrowser){
             parsingBrowser=false;
-            handlePackageChange();
+            handlePackageChange(packageName);
         }
         // Kullanıcı tarayıcı dışındaki bir uygulamaya (örn. Ana Ekran, WhatsApp) geçtiyse
         //handlePackageChange(); TODO: HandlePackageChange once, parse browser vs regular app seperately.
        handleApp(event);
     }
     // Kullanıcı tarayıcı dışındaki bir uygulamaya (örn. Ana Ekran, WhatsApp) geçtiyse
-    fun handlePackageChange() {
-        currentForegroundPackage = packageName
+    fun handlePackageChange(newPackage: String) {
+        currentForegroundPackage = newPackage
         currentBrowserUrl = ""
         pendingRunnable?.let { debounceHandler.removeCallbacks(it) }
         if (isOverlayShowing) {
-            Log.d(TAG_GIDA, "User left browser to $packageName, removing block overlay")
+            Log.d(TAG_GIDA, "User left browser to $newPackage, removing block overlay")
             removeBlockOverlay()
         }
 
     }
 
-    fun handleBrowser(event: AccessibilityEvent){
-        currentForegroundPackage = packageName
+    fun handleBrowser(event: AccessibilityEvent, browserPackage: String){
+        currentForegroundPackage = browserPackage
 
         val eventType = event.eventType
         if (eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
@@ -415,7 +443,7 @@ class CaptureAccessibilityService : AccessibilityService() {
         // Proper debounce: cancel pending task and wait until DOM/media settles
         pendingRunnable?.let { debounceHandler.removeCallbacks(it) }
         val task = Runnable {
-            processActiveWindow(packageName, eventTypeStr)
+            processActiveWindow(browserPackage, eventTypeStr)
         }
         pendingRunnable = task
         debounceHandler.postDelayed(task, debounceDelay)
@@ -423,19 +451,109 @@ class CaptureAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Flutter üzerinden sunucudan "engelle" kararı geldiğinde çağrılır.
-     * Önce yerel kara listeye ekler, ardından kullanıcının hala o sitede olup olmadığını canlı kontrol eder.
+     * Legacy Flutter method-channel entry point. Server commands use the strict `block_url`
+     * parser; this overload only extracts a canonical host from a URL passed by old callers.
      */
     fun handleBlockCommand(targetUrl: String, reason: String): Boolean {
-        val normTarget = normalizeUrl(targetUrl)
-        if (normTarget.isEmpty()) return false
+        val host = BlockedSiteMatcher.extractHost(targetUrl).ifEmpty { targetUrl.trim() }
+        val domain = BlockedSiteMatcher.canonicalDomain(host) ?: return false
+        val effectiveReason = reason.trim().takeIf { it.isNotEmpty() }
+            ?: CaptureCommandInterpreter.DEFAULT_BLOCK_REASON
+        return handleBlockCommand(
+            BlockSiteCommand(
+                id = java.util.UUID.randomUUID().toString(),
+                domain = domain,
+                reason = effectiveReason,
+            ),
+        )
+    }
 
-        // 1. Yerel kara listeye kaydet (kullanıcı çıkmış olsa bile tekrar girdiğinde anında engellenecek)
-        val hostKey = extractHost(targetUrl).ifEmpty { normTarget }
-        blockedSites[hostKey] = reason
-        blockedSites[normTarget] = reason
-        Log.d(TAG_GIDA, "Added to local blacklist: host='$hostKey', url='$normTarget', reason='$reason'")
+    /**
+     * Legacy local add path (Flutter method channel). Server responses use [applyBlockSnapshot]
+     * so blocks removed by the parent are also removed locally.
+     */
+    fun handleBlockCommand(command: BlockSiteCommand): Boolean {
+        val keys = BlockedSiteMatcher.keysFor(command.domain)
+        if (keys.isEmpty()) return false
+        val hostKey = keys.first()
 
+        synchronized(blockedSitesLock) {
+            keys.forEach { key -> blockedSites[key] = command.reason }
+        }
+        persistBlockedSites()
+        Log.d(
+            TAG_GIDA,
+            "Added to local blacklist: id='${command.id}', domain='$hostKey', reason='${command.reason}'",
+        )
+
+        // UploadCoordinator invokes this from a background coroutine; live window checks must run on main.
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            return showBlockIfStillOnTarget(command.domain, command.reason)
+        }
+        mainHandler.post { showBlockIfStillOnTarget(command.domain, command.reason) }
+        return false
+    }
+
+    /**
+     * Replaces the local block list with the full snapshot carried by a successful capture
+     * response. Re-applying the same snapshot is idempotent; an empty snapshot clears all rules.
+     */
+    fun applyBlockSnapshot(commands: List<BlockSiteCommand>) {
+        val snapshot = LinkedHashMap<String, String>()
+        for (command in commands) {
+            val keys = BlockedSiteMatcher.keysFor(command.domain)
+            if (keys.isEmpty()) continue
+            keys.forEach { key -> snapshot[key] = command.reason }
+        }
+
+        // An authoritative server snapshot must win over a startup restore that may still be in flight.
+        blacklistGeneration.incrementAndGet()
+        synchronized(blockedSitesLock) {
+            blockedSites.clear()
+            blockedSites.putAll(snapshot)
+        }
+        persistBlockedSites()
+        Log.d(
+            TAG_GIDA,
+            "Applied server block snapshot: commands=${commands.size}, rules=${snapshot.size}",
+        )
+        mainHandler.post { refreshBlockOverlayForCurrentPolicy() }
+    }
+
+    private fun refreshBlockOverlayForCurrentPolicy() {
+        val rootNode = rootInActiveWindow
+        val activePkg = rootNode?.packageName?.toString() ?: currentForegroundPackage
+        if (!browserPackages.contains(activePkg) && activePkg != this.packageName) {
+            if (isOverlayShowing) {
+                Log.d(TAG_GIDA, "Block policy changed while outside browser; removing overlay")
+                removeBlockOverlay()
+            }
+            return
+        }
+
+        val liveExtractedUrl = if (rootNode != null && browserPackages.contains(activePkg)) {
+            extractUrl(rootNode)
+        } else {
+            ""
+        }
+        if (liveExtractedUrl.isNotEmpty()) {
+            currentBrowserUrl = liveExtractedUrl
+        }
+        val effectiveCurrentUrl = if (liveExtractedUrl.isNotEmpty()) liveExtractedUrl else currentBrowserUrl
+        val reason = if (effectiveCurrentUrl.isNotEmpty()) {
+            findBlockReasonInLocalCache(effectiveCurrentUrl)
+        } else {
+            null
+        }
+        if (reason != null) {
+            showBlockOverlay(effectiveCurrentUrl, reason)
+        } else if (isOverlayShowing) {
+            Log.d(TAG_GIDA, "Current site is no longer blocked; removing overlay")
+            removeBlockOverlay()
+        }
+    }
+
+    private fun showBlockIfStillOnTarget(targetUrl: String, reason: String): Boolean {
         // 2. CANLI KONTROL (Race Condition Koruması): Kullanıcı hala tarayıcıda ve bu sitede mi?
         val rootNode = rootInActiveWindow
         val activePkg = rootNode?.packageName?.toString() ?: currentForegroundPackage
@@ -475,58 +593,90 @@ class CaptureAccessibilityService : AccessibilityService() {
     }
 
     fun clearLocalBlacklist() {
-        blockedSites.clear()
+        blacklistGeneration.incrementAndGet()
+        synchronized(blockedSitesLock) {
+            blockedSites.clear()
+        }
         removeBlockOverlay()
+        persistBlockedSites()
     }
 
-    private fun normalizeUrl(rawUrl: String): String {
-        return rawUrl.trim()
-            .lowercase()
-            .removePrefix("https://")
-            .removePrefix("http://")
-            .removePrefix("www.")
-            .trimEnd('/')
-    }
-
-    private fun extractHost(rawUrl: String): String {
-        val norm = normalizeUrl(rawUrl)
-        val host = norm.substringBefore('/').substringBefore('?')
-        // Geçerli bir domain olup olmadığını kontrol et (örn. "Google" gibi başlıkları domain sanma)
-        return if (host.contains('.')) host else ""
-    }
-
-    private fun urlsMatch(urlA: String, urlB: String): Boolean {
-        val normA = normalizeUrl(urlA)
-        val normB = normalizeUrl(urlB)
-        if (normA.isEmpty() || normB.isEmpty()) return false
-        if (normA == normB) return true
-        if (normA.startsWith(normB) || normB.startsWith(normA)) return true
-
-        val hostA = extractHost(urlA)
-        val hostB = extractHost(urlB)
-        if (hostA.isNotEmpty() && hostB.isNotEmpty() && hostA == hostB) {
-            return true
-        }
-        return false
-    }
-
-    private fun findBlockReasonInLocalCache(url: String): String? {
-        val norm = normalizeUrl(url)
-        if (norm.isEmpty()) return null
-
-        blockedSites[norm]?.let { return it }
-        val host = extractHost(url)
-        if (host.isNotEmpty()) {
-            blockedSites[host]?.let { return it }
-        }
-
-        for ((blockedKey, reason) in blockedSites.entries) {
-            if (urlsMatch(url, blockedKey)) {
-                return reason
+    private fun startAuthRevocationWatcher() {
+        if (authRevocationJob?.isActive == true) return
+        authRevocationJob = serviceScope.launch {
+            nativeTokenStore.reauthenticationChanges.collect { revoked ->
+                if (revoked && nativeTokenStore.getToken() == null) {
+                    Log.i(TAG_GIDA, "Authentication revoked; clearing persisted website blacklist")
+                    clearLocalBlacklist()
+                }
             }
         }
-        return null
     }
+
+    private suspend fun restoreBlockedSites() {
+        try {
+            val generation = blacklistGeneration.get()
+            // A clear issued before/during startup must never be undone by a late restore.
+            if (generation > 0) return
+            if (nativeTokenStore.isReauthenticationRequired()) {
+                blockedSiteStore.clear()
+                return
+            }
+            val token = nativeTokenStore.getToken()
+            if (token == null) {
+                blockedSiteStore.clear()
+                return
+            }
+            val restored = blockedSiteStore.load(BlockedSiteStore.sessionFingerprint(token))
+            if (blacklistGeneration.get() != generation || blacklistGeneration.get() > 0) return
+            if (restored.isEmpty()) return
+            blockedSitesPersistMutex.withLock {
+                synchronized(blockedSitesLock) {
+                    if (blacklistGeneration.get() != generation || blacklistGeneration.get() > 0) return
+                    restored.forEach { (key, reason) -> blockedSites.putIfAbsent(key, reason) }
+                }
+            }
+            Log.i(TAG_GIDA, "Restored ${blockedSites.size} blocked website rule(s)")
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Log.w(TAG_GIDA, "Unable to restore persisted website blacklist: ${error.javaClass.simpleName}")
+        }
+    }
+
+    private fun persistBlockedSites() {
+        serviceScope.launch {
+            withContext(NonCancellable) {
+                try {
+                    // Never overwrite the persisted rules before the startup restore has merged them.
+                    blacklistRestoreJob?.join()
+                    blockedSitesPersistMutex.withLock {
+                        // Snapshot under the map lock so add/clear operations always persist a consistent map.
+                        val token = nativeTokenStore.getToken()
+                        if (token == null) {
+                            // No active session: never leave old rules behind for a future pairing.
+                            blockedSiteStore.clear()
+                        } else {
+                            val snapshot = synchronized(blockedSitesLock) { HashMap(blockedSites) }
+                            blockedSiteStore.save(
+                                snapshot,
+                                BlockedSiteStore.sessionFingerprint(token),
+                            )
+                        }
+                    }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    Log.w(TAG_GIDA, "Unable to persist website blacklist: ${error.javaClass.simpleName}")
+                }
+            }
+        }
+    }
+
+    private fun urlsMatch(urlA: String, urlB: String): Boolean = BlockedSiteMatcher.urlsMatch(urlA, urlB)
+
+    private fun findBlockReasonInLocalCache(url: String): String? =
+        BlockedSiteMatcher.findReason(blockedSites, url)
 
     private fun showBlockOverlay(blockedUrl: String, reason: String) {
         mainHandler.post {
@@ -680,7 +830,7 @@ class CaptureAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun processActiveWindow(packageName: String, eventTypeStr: String) {
+    private fun processActiveWindow(browserPackage: String, eventTypeStr: String) {
         val rootNode = rootInActiveWindow ?: return
 
         val url = extractUrl(rootNode)
@@ -700,7 +850,7 @@ class CaptureAccessibilityService : AccessibilityService() {
         val visibleText = screenTextList.joinToString(" ")
         val rawNodes = extractNodesArray(rootNode)
         val imageBounds = extractImageBounds(rootNode)
-        val appName = if (packageName == "com.android.chrome") "Chrome (Web)" else resolveAppName(packageName)
+        val appName = if (browserPackage == "com.android.chrome") "Chrome (Web)" else resolveAppName(browserPackage)
         val eventType = if (eventTypeStr.contains("STATE_CHANGED", ignoreCase = true)) "WEB_NAVIGATION" else "WEB_PAGE_VISIBLE"
 
         // URL'yi ilk görünür düğüm olarak ekle (GiDA browser analyzer için zorunlu)
@@ -719,7 +869,7 @@ class CaptureAccessibilityService : AccessibilityService() {
             }
         }
 
-        Log.d(TAG_GIDA, "Processing window $packageName ($appName) -> URL: $url | Texts: ${screenTextList.size} | Nodes: ${nodesArray.length()} | Images: ${imageBounds.size}")
+        Log.d(TAG_GIDA, "Processing window $browserPackage ($appName) -> URL: $url | Texts: ${screenTextList.size} | Nodes: ${nodesArray.length()} | Images: ${imageBounds.size}")
 
         if (url.isEmpty() && visibleText.isEmpty() && nodesArray.length() == 0) {
             return
@@ -729,15 +879,38 @@ class CaptureAccessibilityService : AccessibilityService() {
         val isoFormatter = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSXXX", Locale.US)
         val capturedAtIso = isoFormatter.format(Date(currentTime))
 
+        // Native browser capture: no Flutter engine or Dart queue is involved from here on.
+        val rawNodeTexts = buildList {
+            for (i in 0 until rawNodes.length()) {
+                val node = rawNodes.getJSONObject(i)
+                val text = node.optString("text", "").trim()
+                val description = node.optString("contentDescription", "").trim()
+                val chosen = text.ifEmpty { description }
+                if (chosen.isNotEmpty()) add(chosen)
+            }
+        }
+        val browserCapture = BrowserCaptureMapper.map(
+            packageName = browserPackage,
+            appName = appName,
+            eventType = eventType,
+            capturedAtDevice = capturedAtIso,
+            cleanUrl = cleanUrl,
+            rawNodeTexts = rawNodeTexts,
+            screenText = screenTextList,
+        )
+        submitCapture(browserCapture)
+
+        // Optional debug copy for Flutter listeners; native upload does not depend on this.
         val json = JSONObject().apply {
             // UI & local fields
             put("url", url)
             put("page_title", title)
             put("visible_text", visibleText)
-            put("browser_package", packageName)
+            put("browser_package", browserPackage)
             put("timestamp", currentTime.toString())
             // GiDA /v1/captures contract
-            put("packageName", packageName)
+            put("eventId", browserCapture.eventId)
+            put("packageName", browserPackage)
             put("appName", appName)
             put("eventType", eventType)
             put("event_type", eventType)
@@ -756,23 +929,47 @@ class CaptureAccessibilityService : AccessibilityService() {
                     mainExecutor,
                     object : TakeScreenshotCallback {
                         override fun onSuccess(screenshotResult: ScreenshotResult) {
-                            ioExecutor.execute {
-                                val hardwareBuffer = screenshotResult.hardwareBuffer
-                                val colorSpace = screenshotResult.colorSpace
-                                val hwBitmap = Bitmap.wrapHardwareBuffer(hardwareBuffer, colorSpace)
-                                val swBitmap = hwBitmap?.copy(Bitmap.Config.ARGB_8888, false)
-                                hardwareBuffer.close()
+                            serviceScope.launch(Dispatchers.IO) {
+                                var swBitmap: Bitmap? = null
+                                try {
+                                    val hardwareBuffer = screenshotResult.hardwareBuffer
+                                    try {
+                                        val hwBitmap = Bitmap.wrapHardwareBuffer(
+                                            hardwareBuffer,
+                                            screenshotResult.colorSpace,
+                                        )
+                                        swBitmap = hwBitmap?.copy(Bitmap.Config.ARGB_8888, false)
+                                    } finally {
+                                        hardwareBuffer.close()
+                                    }
 
-                                val imagePaths = if (swBitmap != null) {
-                                    val paths = cropAndSaveImages(swBitmap, imageBounds)
-                                    swBitmap.recycle()
-                                    paths
-                                } else {
-                                    emptyList()
+                                    val imagePaths = swBitmap?.let { bitmap ->
+                                        cropAndEnqueueImages(bitmap, imageBounds, browserPackage)
+                                    } ?: emptyList()
+
+                                    json.put("image_paths", JSONArray(imagePaths))
+                                    emitEvent(json)
+                                    if (imagePaths.isNotEmpty()) {
+                                        try {
+                                            browserImageUploadCoordinator?.requestUpload()
+                                        } catch (e: CancellationException) {
+                                            throw e
+                                        } catch (e: Exception) {
+                                            Log.w(
+                                                TAG_GIDA,
+                                                "Browser image upload trigger failed: ${e.javaClass.simpleName}",
+                                            )
+                                        }
+                                    }
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    Log.e(TAG_GIDA, "Exception processing browser screenshot", e)
+                                    json.put("image_paths", JSONArray())
+                                    emitEvent(json)
+                                } finally {
+                                    swBitmap?.recycle()
                                 }
-
-                                json.put("image_paths", JSONArray(imagePaths))
-                                emitEvent(json)
                             }
                         }
 
@@ -807,8 +1004,8 @@ class CaptureAccessibilityService : AccessibilityService() {
         mainHandler.post {
             eventSink?.let { sink ->
                 sink.success(json.toString())
-                Log.d(TAG_GIDA, "Sent data to Flutter EventSink (${json.optJSONArray("image_paths")?.length() ?: 0} images)")
-            } ?: Log.w(TAG_GIDA, "EventSink is null, Flutter app not listening")
+                Log.d(TAG_GIDA, "Sent debug capture to Flutter EventSink (${json.optJSONArray("image_paths")?.length() ?: 0} images)")
+            }
         }
     }
 
@@ -883,7 +1080,16 @@ class CaptureAccessibilityService : AccessibilityService() {
         return boundsList
     }
 
-    private fun cropAndSaveImages(bitmap: Bitmap, imageBounds: List<Rect>): List<String> {
+    private suspend fun cropAndEnqueueImages(
+        bitmap: Bitmap,
+        imageBounds: List<Rect>,
+        browserPackage: String,
+    ): List<String> {
+        val queue = browserImageQueue
+        if (queue == null) {
+            Log.w(TAG_GIDA, "Browser image queue unavailable; skipping ${imageBounds.size} crop(s)")
+            return emptyList()
+        }
         val savedPaths = mutableListOf<String>()
         val captureDir = File(cacheDir, "captures")
         if (!captureDir.exists()) {
@@ -892,6 +1098,8 @@ class CaptureAccessibilityService : AccessibilityService() {
 
         val timestamp = System.currentTimeMillis()
         for ((index, rect) in imageBounds.withIndex()) {
+            var cropped: Bitmap? = null
+            var tempFile: File? = null
             try {
                 val x = rect.left.coerceIn(0, bitmap.width - 1)
                 val y = rect.top.coerceIn(0, bitmap.height - 1)
@@ -899,16 +1107,29 @@ class CaptureAccessibilityService : AccessibilityService() {
                 val h = rect.height().coerceAtMost(bitmap.height - y)
 
                 if (w > 50 && h > 50) {
-                    val cropped = Bitmap.createBitmap(bitmap, x, y, w, h)
+                    val crop = Bitmap.createBitmap(bitmap, x, y, w, h)
+                    cropped = crop
                     val file = File(captureDir, "img_${timestamp}_$index.jpg")
+                    tempFile = file
                     FileOutputStream(file).use { out ->
-                        cropped.compress(Bitmap.CompressFormat.JPEG, 85, out)
+                        crop.compress(Bitmap.CompressFormat.JPEG, 85, out)
                     }
-                    cropped.recycle()
-                    savedPaths.add(file.absolutePath)
+                    val queued = queue.enqueueFile(file, browserPackage)
+                    if (queued != null) {
+                        savedPaths.add(queued.file.absolutePath)
+                        tempFile = null // moved into durable queue storage
+                    } else {
+                        file.delete()
+                        tempFile = null
+                    }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                Log.e(TAG_GIDA, "Error cropping image index $index", e)
+                Log.e(TAG_GIDA, "Error cropping/enqueueing browser image index $index", e)
+            } finally {
+                tempFile?.delete()
+                cropped?.recycle()
             }
         }
         return savedPaths
@@ -1074,6 +1295,10 @@ class CaptureAccessibilityService : AccessibilityService() {
                     event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,
             capturedAt = capturedAt,
         )
+        submitCapture(queuedCapture)
+    }
+
+    private fun submitCapture(queuedCapture: QueuedCapture) {
         val submission = captureInitializationBuffer.submit(queuedCapture)
         when (submission) {
             CaptureSubmissionResult.BUFFERED_AFTER_DROPPING_OLDEST ->
@@ -1292,6 +1517,19 @@ class CaptureAccessibilityService : AccessibilityService() {
         }
     }
 
+    private fun requestBrowserImageUpload() {
+        val coordinator = browserImageUploadCoordinator ?: return
+        serviceScope.launch {
+            try {
+                coordinator.requestUpload()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w(TAG, "Browser image upload failed: ${error.javaClass.simpleName}")
+            }
+        }
+    }
+
     private fun initializePersistentCapturePipeline() {
         serviceScope.launch {
             var openedQueue: PersistentEventQueue? = null
@@ -1299,10 +1537,11 @@ class CaptureAccessibilityService : AccessibilityService() {
             try {
                 openedQueue = PersistentEventQueue.open(applicationContext)
                 val coordinator = UploadCoordinator(
-                    tokenStore = NativeTokenStore(applicationContext),
+                    tokenStore = nativeTokenStore,
                     queue = openedQueue,
                     apiClient = CapturesApiClient(),
                     onSuccessfulUpload = { notificationPolling?.requestPoll() },
+                    onBlockSnapshot = { commands -> applyBlockSnapshot(commands) },
                 )
                 bridge = CaptureQueueBridge(
                     scope = serviceScope,
@@ -1311,6 +1550,19 @@ class CaptureAccessibilityService : AccessibilityService() {
                     diagnosticLogger = { message -> Log.w(TAG, message) },
                     pipelineLogger = { message -> Log.i(PHASE5A_TAG, message) },
                 )
+                val newScreenshotQueue = PersistentScreenshotQueue(applicationContext)
+                val newScreenshotCoordinator = ScreenshotUploadCoordinator(
+                    tokenStore = nativeTokenStore,
+                    queue = newScreenshotQueue,
+                    apiClient = MultipartScreenshotApiClient(),
+                )
+                val newBrowserImageQueue = PersistentBrowserImageQueue(applicationContext)
+                val newBrowserImageCoordinator = ScreenshotUploadCoordinator(
+                    tokenStore = nativeTokenStore,
+                    queue = newBrowserImageQueue,
+                    apiClient = MultipartScreenshotApiClient(),
+                    logger = { message -> Log.i("BrowserImageUpload", message) },
+                )
                 val installed = synchronized(persistentLifecycleLock) {
                     if (serviceDestroyed) {
                         false
@@ -1318,13 +1570,11 @@ class CaptureAccessibilityService : AccessibilityService() {
                         persistentQueue = openedQueue
                         captureQueueBridge = bridge
 
-                        // Initialize screenshot pipeline
-                        screenshotQueue = PersistentScreenshotQueue(applicationContext)
-                        screenshotUploadCoordinator = ScreenshotUploadCoordinator(
-                            tokenStore = NativeTokenStore(applicationContext),
-                            queue = screenshotQueue!!,
-                            apiClient = MultipartScreenshotApiClient()
-                        )
+                        // Initialize social and browser screenshot pipelines
+                        screenshotQueue = newScreenshotQueue
+                        screenshotUploadCoordinator = newScreenshotCoordinator
+                        browserImageQueue = newBrowserImageQueue
+                        browserImageUploadCoordinator = newBrowserImageCoordinator
                         true
                     }
                 }
@@ -1336,6 +1586,7 @@ class CaptureAccessibilityService : AccessibilityService() {
                     }
                     bridge.onServiceStarted()
                     screenshotUploadCoordinator?.requestUpload()
+                    browserImageUploadCoordinator?.requestUpload()
                     persistentInitializationGate.initializationSucceeded()
                     bridge = null
                 }
@@ -1344,7 +1595,13 @@ class CaptureAccessibilityService : AccessibilityService() {
             } catch (error: Exception) {
                 Log.e(TAG, "Persistent capture pipeline initialization failed: ${error.javaClass.simpleName}")
                 synchronized(persistentLifecycleLock) {
-                    if (captureQueueBridge === bridge) captureQueueBridge = null
+                    if (bridge != null && captureQueueBridge === bridge) {
+                        captureQueueBridge = null
+                        screenshotQueue = null
+                        screenshotUploadCoordinator = null
+                        browserImageQueue = null
+                        browserImageUploadCoordinator = null
+                    }
                     if (openedQueue == null && persistentQueue != null) {
                         openedQueue = persistentQueue
                         persistentQueue = null

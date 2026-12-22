@@ -133,6 +133,9 @@ internal class CaptureQueueBridge(
     }
 
     private suspend fun processUpload(source: TriggerSource) {
+        if (source == TriggerSource.REAUTH) {
+            batchSuppressedUntilFlush = false
+        }
         if (source == TriggerSource.FLUSH) batchSuppressedUntilFlush = false
         if (source != TriggerSource.FLUSH) cancelFlush()
         val outcome = try {
@@ -161,7 +164,6 @@ internal class CaptureQueueBridge(
             cancelRetry(resetBackoff = true)
             return
         }
-
 
         when (outcome) {
             is UploadOutcome.Uploaded -> Unit

@@ -553,7 +553,7 @@ class PersistentEventQueue private constructor(
             return QueueEntry.ValidRecord(totalLength, sequence, null)
         }
         val capture = try {
-            CaptureBinaryCodec.decode(payload)
+            CaptureBinaryCodec.decode(payload, legacySequence = sequence)
         } catch (_: CaptureCodecException) {
             return QueueEntry.CorruptRecord(totalLength, sequence)
         }

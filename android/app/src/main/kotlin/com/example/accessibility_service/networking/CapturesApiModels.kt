@@ -4,8 +4,14 @@ data class CapturesResponse(
     val accepted: Int,
     val skipped: Int,
     val config: CapturesConfig,
-    val commands: List<RawCaptureCommand>,
+    /**
+     * Null means the response omitted `commands` (or supplied a non-array value), so the
+     * existing local block policy must be preserved. An empty list means clear all blocks.
+     */
+    val commands: List<RawCaptureCommand>? = null,
     val alert: ServerAlertResponse? = null,
+    /** Subset of accepted events that were already stored under the same eventId. */
+    val duplicates: Int = 0,
 )
 
 data class ServerAlertResponse(
@@ -20,7 +26,7 @@ data class CapturesConfig(
     val flushSeconds: Int,
 )
 
-/** A command preserved as JSON. Phase 3 deliberately does not interpret or execute it. */
+/** A server command preserved as raw JSON until [CaptureCommandInterpreter] interprets it. */
 data class RawCaptureCommand(val json: String)
 
 sealed interface CapturesApiResult {

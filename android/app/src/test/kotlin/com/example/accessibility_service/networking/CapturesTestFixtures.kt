@@ -29,16 +29,20 @@ internal fun sampleCapture(
     nodes = nodes,
     isTargetApp = true,
     isSupportedEventType = true,
+    eventId = "00000000-0000-4000-8000-${index.toString().padStart(12, '0')}",
 )
 
 internal fun validResponse(
     accepted: Int = 1,
     skipped: Int = 0,
     commands: String = "[]",
+    duplicates: Int = 0,
 ): String = """
     {
       "accepted": $accepted,
       "skipped": $skipped,
+      "duplicates": $duplicates,
+      "skippedEvents": [],
       "config": {"batch_size": 30, "flush_seconds": 20},
       "commands": $commands
     }
