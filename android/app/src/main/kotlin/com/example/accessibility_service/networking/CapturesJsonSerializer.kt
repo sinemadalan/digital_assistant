@@ -23,6 +23,7 @@ internal object CapturesJsonSerializer {
     }
 
     private fun webCaptureToJson(capture: QueuedCapture): JSONObject = JSONObject()
+        .put("eventId", capture.eventId)
         .put("packageName", capture.packageName)
         .put("appName", capture.appName)
         .put("eventType", capture.eventType)
@@ -37,6 +38,7 @@ internal object CapturesJsonSerializer {
         .put("visibleToUser", node.visibleToUser)
 
     private fun socialCaptureToJson(capture: QueuedCapture): JSONObject = JSONObject()
+        .put("eventId", capture.eventId)
         .put("packageName", capture.packageName)
         .put("appName", capture.appName)
         .put("eventType", capture.eventType)
@@ -72,7 +74,6 @@ internal object CapturesJsonSerializer {
 }
 
 internal object CapturesResponseParser {
-    @Suppress("UNUSED_PARAMETER")
     fun parse(body: String, sentEventCount: Int): CapturesResponse {
         val root = try {
             JSONObject(body)
@@ -85,11 +86,24 @@ internal object CapturesResponseParser {
         if (accepted < 0 || skipped < 0) {
             throw InvalidCapturesResponseException("accepted and skipped must be non-negative")
         }
-        // Partial acknowledgements are valid server answers; UploadCoordinator quarantines
-        // those batches instead of retrying them automatically.
+        // The backend accounts for every submitted element on HTTP 200, including partial
+        // and all-skipped batches. A different total means the response cannot be trusted
+        // as a complete acknowledgement, so keep the queue untouched.
+        if (accepted.toLong() + skipped.toLong() != sentEventCount.toLong()) {
+            throw InvalidCapturesResponseException(
+                "accepted + skipped does not match the submitted event count",
+            )
+        }
 
         val config = root.requiredObject("config")
-        val commands = root.requiredArray("commands")
+        // `commands` is an optional full snapshot. Missing/null/non-array values preserve the
+        // last successful local policy instead of invalidating the capture acknowledgement.
+        val commands = root.optJSONArray("commands")?.let { array ->
+            List(array.length()) { index ->
+                RawCaptureCommand(array.get(index).toRawJson())
+            }
+        }
+        val duplicates = root.optIntOrNull("duplicates")?.takeIf { it >= 0 } ?: 0
         val alert = root.optJSONObject("alert")?.let(::parseAlert)
         return CapturesResponse(
             accepted = accepted,
@@ -98,10 +112,9 @@ internal object CapturesResponseParser {
                 batchSize = config.requiredInt("batch_size"),
                 flushSeconds = config.requiredInt("flush_seconds"),
             ),
-            commands = List(commands.length()) { index ->
-                RawCaptureCommand(commands.get(index).toRawJson())
-            },
+            commands = commands,
             alert = alert,
+            duplicates = duplicates,
         )
     }
 
@@ -164,16 +177,24 @@ internal object CapturesResponseParser {
         return longValue.toInt()
     }
 
+    private fun JSONObject.optIntOrNull(name: String): Int? {
+        if (!has(name) || isNull(name)) return null
+        val longValue = when (val value = opt(name)) {
+            null -> return null
+            is Byte -> value.toLong()
+            is Short -> value.toLong()
+            is Int -> value.toLong()
+            is Long -> value
+            else -> return null
+        }
+        if (longValue !in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong()) return null
+        return longValue.toInt()
+    }
+
     private fun JSONObject.requiredObject(name: String): JSONObject = try {
         getJSONObject(name)
     } catch (error: JSONException) {
         throw InvalidCapturesResponseException("Missing or invalid object field: $name", error)
-    }
-
-    private fun JSONObject.requiredArray(name: String): JSONArray = try {
-        getJSONArray(name)
-    } catch (error: JSONException) {
-        throw InvalidCapturesResponseException("Missing or invalid array field: $name", error)
     }
 }
 

@@ -43,6 +43,8 @@ import com.example.accessibility_service.notification.NotificationPollingControl
 import com.example.accessibility_service.notification.NotificationStreamRunner
 import com.example.accessibility_service.notification.notificationPollingController
 import com.example.accessibility_service.notification.notificationStreamRunner
+import com.example.accessibility_service.networking.BlockSiteCommand
+import com.example.accessibility_service.networking.CaptureCommandInterpreter
 import com.example.accessibility_service.networking.CapturesApiClient
 import com.example.accessibility_service.persistence.PersistentEventQueue
 import com.example.accessibility_service.persistence.QueuedCapture
@@ -51,7 +53,6 @@ import com.example.accessibility_service.upload.BrowserCaptureMapper
 import com.example.accessibility_service.upload.CaptureInitializationBuffer
 import com.example.accessibility_service.upload.CaptureSubmissionResult
 import com.example.accessibility_service.upload.CaptureQueueBridge
-import com.example.accessibility_service.upload.DataStoreUploadQuarantineStore
 import com.example.accessibility_service.upload.UploadCoordinator
 import com.example.accessibility_service.upload.PipelineInitializationRetryGate
 import kotlinx.coroutines.CoroutineScope
@@ -216,8 +217,8 @@ class CaptureAccessibilityService : AccessibilityService() {
             "com.facebook.katana" to "Facebook",
         )
 
-        fun notifyAuthTokenAvailable(clearQuarantine: Boolean = false) {
-            activeService?.captureQueueBridge?.onAuthTokenAvailable(clearQuarantine)
+        fun notifyAuthTokenAvailable() {
+            activeService?.captureQueueBridge?.onAuthTokenAvailable()
             activeService?.requestBrowserImageUpload()
         }
 
@@ -450,28 +451,106 @@ class CaptureAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Flutter üzerinden sunucudan "engelle" kararı geldiğinde çağrılır.
-     * Önce yerel kara listeye ekler, ardından kullanıcının hala o sitede olup olmadığını canlı kontrol eder.
+     * Legacy Flutter method-channel entry point. Server commands use the strict `block_url`
+     * parser; this overload only extracts a canonical host from a URL passed by old callers.
      */
     fun handleBlockCommand(targetUrl: String, reason: String): Boolean {
-        val keys = BlockedSiteMatcher.keysFor(targetUrl)
+        val host = BlockedSiteMatcher.extractHost(targetUrl).ifEmpty { targetUrl.trim() }
+        val domain = BlockedSiteMatcher.canonicalDomain(host) ?: return false
+        val effectiveReason = reason.trim().takeIf { it.isNotEmpty() }
+            ?: CaptureCommandInterpreter.DEFAULT_BLOCK_REASON
+        return handleBlockCommand(
+            BlockSiteCommand(
+                id = java.util.UUID.randomUUID().toString(),
+                domain = domain,
+                reason = effectiveReason,
+            ),
+        )
+    }
+
+    /**
+     * Legacy local add path (Flutter method channel). Server responses use [applyBlockSnapshot]
+     * so blocks removed by the parent are also removed locally.
+     */
+    fun handleBlockCommand(command: BlockSiteCommand): Boolean {
+        val keys = BlockedSiteMatcher.keysFor(command.domain)
         if (keys.isEmpty()) return false
-        val normTarget = BlockedSiteMatcher.normalizeUrl(targetUrl)
         val hostKey = keys.first()
 
-        // 1. Yerel kara listeye kaydet (kullanıcı çıkmış olsa bile tekrar girdiğinde anında engellenecek)
         synchronized(blockedSitesLock) {
-            keys.forEach { key -> blockedSites[key] = reason }
+            keys.forEach { key -> blockedSites[key] = command.reason }
         }
         persistBlockedSites()
-        Log.d(TAG_GIDA, "Added to local blacklist: host='$hostKey', url='$normTarget', reason='$reason'")
+        Log.d(
+            TAG_GIDA,
+            "Added to local blacklist: id='${command.id}', domain='$hostKey', reason='${command.reason}'",
+        )
 
         // UploadCoordinator invokes this from a background coroutine; live window checks must run on main.
         if (Looper.myLooper() == Looper.getMainLooper()) {
-            return showBlockIfStillOnTarget(targetUrl, reason)
+            return showBlockIfStillOnTarget(command.domain, command.reason)
         }
-        mainHandler.post { showBlockIfStillOnTarget(targetUrl, reason) }
+        mainHandler.post { showBlockIfStillOnTarget(command.domain, command.reason) }
         return false
+    }
+
+    /**
+     * Replaces the local block list with the full snapshot carried by a successful capture
+     * response. Re-applying the same snapshot is idempotent; an empty snapshot clears all rules.
+     */
+    fun applyBlockSnapshot(commands: List<BlockSiteCommand>) {
+        val snapshot = LinkedHashMap<String, String>()
+        for (command in commands) {
+            val keys = BlockedSiteMatcher.keysFor(command.domain)
+            if (keys.isEmpty()) continue
+            keys.forEach { key -> snapshot[key] = command.reason }
+        }
+
+        // An authoritative server snapshot must win over a startup restore that may still be in flight.
+        blacklistGeneration.incrementAndGet()
+        synchronized(blockedSitesLock) {
+            blockedSites.clear()
+            blockedSites.putAll(snapshot)
+        }
+        persistBlockedSites()
+        Log.d(
+            TAG_GIDA,
+            "Applied server block snapshot: commands=${commands.size}, rules=${snapshot.size}",
+        )
+        mainHandler.post { refreshBlockOverlayForCurrentPolicy() }
+    }
+
+    private fun refreshBlockOverlayForCurrentPolicy() {
+        val rootNode = rootInActiveWindow
+        val activePkg = rootNode?.packageName?.toString() ?: currentForegroundPackage
+        if (!browserPackages.contains(activePkg) && activePkg != this.packageName) {
+            if (isOverlayShowing) {
+                Log.d(TAG_GIDA, "Block policy changed while outside browser; removing overlay")
+                removeBlockOverlay()
+            }
+            return
+        }
+
+        val liveExtractedUrl = if (rootNode != null && browserPackages.contains(activePkg)) {
+            extractUrl(rootNode)
+        } else {
+            ""
+        }
+        if (liveExtractedUrl.isNotEmpty()) {
+            currentBrowserUrl = liveExtractedUrl
+        }
+        val effectiveCurrentUrl = if (liveExtractedUrl.isNotEmpty()) liveExtractedUrl else currentBrowserUrl
+        val reason = if (effectiveCurrentUrl.isNotEmpty()) {
+            findBlockReasonInLocalCache(effectiveCurrentUrl)
+        } else {
+            null
+        }
+        if (reason != null) {
+            showBlockOverlay(effectiveCurrentUrl, reason)
+        } else if (isOverlayShowing) {
+            Log.d(TAG_GIDA, "Current site is no longer blocked; removing overlay")
+            removeBlockOverlay()
+        }
     }
 
     private fun showBlockIfStillOnTarget(targetUrl: String, reason: String): Boolean {
@@ -830,6 +909,7 @@ class CaptureAccessibilityService : AccessibilityService() {
             put("browser_package", browserPackage)
             put("timestamp", currentTime.toString())
             // GiDA /v1/captures contract
+            put("eventId", browserCapture.eventId)
             put("packageName", browserPackage)
             put("appName", appName)
             put("eventType", eventType)
@@ -1461,7 +1541,7 @@ class CaptureAccessibilityService : AccessibilityService() {
                     queue = openedQueue,
                     apiClient = CapturesApiClient(),
                     onSuccessfulUpload = { notificationPolling?.requestPoll() },
-                    onBlockCommand = { url, reason -> handleBlockCommand(url, reason) },
+                    onBlockSnapshot = { commands -> applyBlockSnapshot(commands) },
                 )
                 bridge = CaptureQueueBridge(
                     scope = serviceScope,
@@ -1469,7 +1549,6 @@ class CaptureAccessibilityService : AccessibilityService() {
                     uploader = coordinator,
                     diagnosticLogger = { message -> Log.w(TAG, message) },
                     pipelineLogger = { message -> Log.i(PHASE5A_TAG, message) },
-                    quarantineStore = DataStoreUploadQuarantineStore(applicationContext),
                 )
                 val newScreenshotQueue = PersistentScreenshotQueue(applicationContext)
                 val newScreenshotCoordinator = ScreenshotUploadCoordinator(
@@ -1481,9 +1560,8 @@ class CaptureAccessibilityService : AccessibilityService() {
                 val newBrowserImageCoordinator = ScreenshotUploadCoordinator(
                     tokenStore = nativeTokenStore,
                     queue = newBrowserImageQueue,
-                    apiClient = MultipartScreenshotApiClient(packageFieldName = "package_name"),
+                    apiClient = MultipartScreenshotApiClient(),
                     logger = { message -> Log.i("BrowserImageUpload", message) },
-                    discardNotFound = true,
                 )
                 val installed = synchronized(persistentLifecycleLock) {
                     if (serviceDestroyed) {

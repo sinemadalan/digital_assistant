@@ -27,13 +27,38 @@ class PersistentBrowserImageQueueTest {
         assertTrue(queued!!.file.exists())
         assertEquals("com.android.chrome", queued.packageName)
         assertEquals(queued.id, queue.peekScreenshot()?.id)
+        assertTrue(queued.eventId.matches(UUID_REGEX))
+        // Filename convention consumed by the backend: {packageName}_{epochMillis}_{eventId}.jpg
+        val stemParts = queued.file.nameWithoutExtension.split("_")
+        assertEquals(3, stemParts.size)
+        assertEquals("com.android.chrome", stemParts[0])
+        assertTrue(stemParts[1].all(Char::isDigit))
+        assertEquals(queued.eventId, stemParts[2])
+        assertTrue(queued.file.name.endsWith("_${queued.eventId}.jpg"))
 
         val reopened = PersistentBrowserImageQueue(directory, maxFiles = 5, logger = {})
         assertEquals(queued.id, reopened.peekScreenshot()?.id)
+        assertEquals(queued.eventId, reopened.peekScreenshot()?.eventId)
 
         reopened.acknowledge(queued.id)
         assertFalse(queued.file.exists())
         assertNull(reopened.peekScreenshot())
+    }
+
+    @Test
+    fun legacyFilenameWithoutUuidGetsStableDerivedEventId() = runTest {
+        val directory = temporaryFolder.newFolder("browser_images")
+        val packageDir = File(directory, "com.android.chrome").apply { mkdirs() }
+        val legacy = File(packageDir, "img_1700000000000_0.jpg").apply { writeBytes("jpeg".toByteArray()) }
+
+        val first = PersistentBrowserImageQueue(directory, maxFiles = 5, logger = {})
+        val firstId = first.peekScreenshot()?.eventId
+        assertNotNull(firstId)
+        assertTrue(firstId!!.matches(UUID_REGEX))
+
+        val reopened = PersistentBrowserImageQueue(directory, maxFiles = 5, logger = {})
+        assertEquals(firstId, reopened.peekScreenshot()?.eventId)
+        assertTrue(legacy.exists())
     }
 
     @Test
@@ -61,5 +86,11 @@ class PersistentBrowserImageQueueTest {
 
         assertNull(queued)
         assertTrue(source.exists())
+    }
+
+    private companion object {
+        val UUID_REGEX = Regex(
+            "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+        )
     }
 }

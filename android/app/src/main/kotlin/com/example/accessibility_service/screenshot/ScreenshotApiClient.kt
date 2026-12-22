@@ -16,7 +16,12 @@ import kotlinx.coroutines.withContext
 sealed interface ScreenshotUploadResult {
     data object Success : ScreenshotUploadResult
     data object Unauthorized : ScreenshotUploadResult
+    data object Forbidden : ScreenshotUploadResult
     data object NotFound : ScreenshotUploadResult
+    data object BadRequest : ScreenshotUploadResult
+    data object TooLarge : ScreenshotUploadResult
+    data object Unprocessable : ScreenshotUploadResult
+    data object RateLimited : ScreenshotUploadResult
     data object Timeout : ScreenshotUploadResult
     data class NetworkError(val error: IOException) : ScreenshotUploadResult
     data class ServerError(val statusCode: Int) : ScreenshotUploadResult
@@ -34,7 +39,6 @@ class MultipartScreenshotApiClient(
     private val connectionFactory: (URL) -> HttpURLConnection = { url ->
         url.openConnection() as HttpURLConnection
     },
-    private val packageFieldName: String = "packageName",
 ) : ScreenshotApiClient {
 
     override suspend fun uploadScreenshot(token: String, screenshot: QueuedScreenshot): ScreenshotUploadResult {
@@ -53,11 +57,13 @@ class MultipartScreenshotApiClient(
                 connection.setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
 
                 connection.outputStream.use { output ->
-                    // Add package name part (browser uploads keep the legacy package_name field)
-                    writeFormField(output, boundary, packageFieldName, screenshot.packageName)
+                    // The backend requires exact part name `packageName` (package_name yields 422).
+                    writeFormField(output, boundary, "packageName", screenshot.packageName)
+                    // The multipart eventId part is the source of truth for screenshot deduplication.
+                    writeFormField(output, boundary, "eventId", screenshot.eventId)
                     
-                    // Add file part
-                    writeFileField(output, boundary, "screenshot", screenshot.file.name, "image/jpeg", screenshot.file)
+                    // Add file part; filename follows {packageName}_{epochMillis}_{eventId}.jpg
+                    writeFileField(output, boundary, "screenshot", screenshot.uploadFileName, "image/jpeg", screenshot.file)
                     
                     // End boundary
                     output.write("--$boundary--\r\n".toByteArray())
@@ -67,8 +73,13 @@ class MultipartScreenshotApiClient(
                 val statusCode = connection.responseCode
                 when (statusCode) {
                     in 200..299 -> ScreenshotUploadResult.Success
+                    HttpURLConnection.HTTP_BAD_REQUEST -> ScreenshotUploadResult.BadRequest
                     HttpURLConnection.HTTP_UNAUTHORIZED -> ScreenshotUploadResult.Unauthorized
+                    HttpURLConnection.HTTP_FORBIDDEN -> ScreenshotUploadResult.Forbidden
                     HttpURLConnection.HTTP_NOT_FOUND -> ScreenshotUploadResult.NotFound
+                    HTTP_REQUEST_ENTITY_TOO_LARGE -> ScreenshotUploadResult.TooLarge
+                    HTTP_UNPROCESSABLE_ENTITY -> ScreenshotUploadResult.Unprocessable
+                    HTTP_TOO_MANY_REQUESTS -> ScreenshotUploadResult.RateLimited
                     in 500..599 -> ScreenshotUploadResult.ServerError(statusCode)
                     else -> ScreenshotUploadResult.OtherHttpError(statusCode)
                 }
@@ -103,5 +114,11 @@ class MultipartScreenshotApiClient(
             }
         }
         output.write("\r\n".toByteArray())
+    }
+
+    private companion object {
+        private const val HTTP_UNPROCESSABLE_ENTITY = 422
+        private const val HTTP_REQUEST_ENTITY_TOO_LARGE = 413
+        private const val HTTP_TOO_MANY_REQUESTS = 429
     }
 }

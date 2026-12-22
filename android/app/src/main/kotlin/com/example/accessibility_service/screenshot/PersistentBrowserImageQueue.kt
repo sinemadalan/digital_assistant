@@ -67,20 +67,26 @@ class PersistentBrowserImageQueue internal constructor(
                 try {
                     val packageDir = packageDirectory(packageName)
                     val dropped = evictOldestIfFull()
-                    val fileName = "img_${System.currentTimeMillis()}_${UUID.randomUUID()}.jpg"
+                    val eventId = UUID.randomUUID().toString()
+                    val timestamp = System.currentTimeMillis()
+                    val fileName = "${packageName}_${timestamp}_${eventId}.jpg"
                     val target = File(packageDir, fileName)
                     val written = target.outputStream().use { output ->
                         bitmap.compress(Bitmap.CompressFormat.JPEG, jpegQuality, output)
                     }
-                    if (!written) {
+                    if (!written || !ensureJpegFileWithinLimit(target)) {
                         target.delete()
-                        return@withLock EnqueueResult.Error(IllegalStateException("JPEG compression failed"))
+                        return@withLock EnqueueResult.Error(
+                            IllegalStateException("JPEG compression or size limit failed"),
+                        )
                     }
                     queuedFiles.add(
                         QueuedScreenshot(
                             id = "${packageDir.name}/$fileName",
                             file = target,
                             packageName = packageName,
+                            eventId = eventId,
+                            capturedAtMillis = timestamp,
                         ),
                     )
                     if (dropped) EnqueueResult.DroppedOldest else EnqueueResult.Enqueued
@@ -104,7 +110,9 @@ class PersistentBrowserImageQueue internal constructor(
                 try {
                     val packageDir = packageDirectory(packageName)
                     evictOldestIfFull()
-                    val fileName = "img_${System.currentTimeMillis()}_${UUID.randomUUID()}.jpg"
+                    val eventId = UUID.randomUUID().toString()
+                    val timestamp = System.currentTimeMillis()
+                    val fileName = "${packageName}_${timestamp}_${eventId}.jpg"
                     val target = File(packageDir, fileName)
                     val moved = sourceFile.renameTo(target) || run {
                         sourceFile.copyTo(target, overwrite = true)
@@ -115,10 +123,17 @@ class PersistentBrowserImageQueue internal constructor(
                         logger("Failed to move browser image into queue storage")
                         return@withLock null
                     }
+                    if (!ensureJpegFileWithinLimit(target)) {
+                        target.delete()
+                        logger("Browser image exceeds 2 MiB after recompression; discarding crop")
+                        return@withLock null
+                    }
                     QueuedScreenshot(
                         id = "${packageDir.name}/$fileName",
                         file = target,
                         packageName = packageName,
+                        eventId = eventId,
+                        capturedAtMillis = timestamp,
                     ).also(queuedFiles::add)
                 } catch (error: CancellationException) {
                     throw error

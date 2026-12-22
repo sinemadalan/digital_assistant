@@ -6,11 +6,9 @@ import com.example.accessibility_service.persistence.QueuedCapture
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /** Serializes accessibility ingestion and owns event-driven upload triggers. */
 internal class CaptureQueueBridge(
@@ -19,7 +17,6 @@ internal class CaptureQueueBridge(
     private val uploader: CaptureUploader,
     private val diagnosticLogger: (String) -> Unit,
     private val pipelineLogger: (String) -> Unit = {},
-    private val quarantineStore: UploadQuarantineStore = NoOpUploadQuarantineStore,
     private val delayMillis: suspend (Long) -> Unit = { delay(it) },
 ) : CaptureSink {
     constructor(
@@ -28,14 +25,12 @@ internal class CaptureQueueBridge(
         uploader: UploadCoordinator,
         diagnosticLogger: (String) -> Unit,
         pipelineLogger: (String) -> Unit = {},
-        quarantineStore: UploadQuarantineStore = NoOpUploadQuarantineStore,
     ) : this(
         scope = scope,
         queue = PersistentCaptureQueue(queue),
         uploader = CoordinatorCaptureUploader(uploader),
         diagnosticLogger = diagnosticLogger,
         pipelineLogger = pipelineLogger,
-        quarantineStore = quarantineStore,
     )
 
     private val commands = Channel<Command>(Channel.UNLIMITED)
@@ -43,25 +38,14 @@ internal class CaptureQueueBridge(
     private var retryJob: Job? = null
     private var retryAttempt = 0
     private var batchSuppressedUntilFlush = false
-    private var batchQuarantined = false
     private val ingestionJob = scope.launch {
-        // Restore the durable quarantine marker before handling any buffered command so a
-        // service restart cannot resend a partially acknowledged batch automatically.
-        batchQuarantined = try {
-            quarantineStore.isQuarantined()
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: Exception) {
-            diagnosticLogger("Persisted upload quarantine read failed: ${error.javaClass.simpleName}")
-            false
-        }
         for (command in commands) {
             when (command) {
                 is Command.Enqueue -> processEnqueue(command)
                 Command.ServiceStarted -> processServiceStart()
                 Command.FlushExpired -> processUpload(TriggerSource.FLUSH)
                 Command.RetryExpired -> processUpload(TriggerSource.RETRY)
-                is Command.AuthTokenAvailable -> processAuthTokenAvailable(command)
+                Command.AuthTokenAvailable -> processAuthTokenAvailable()
             }
         }
     }
@@ -71,9 +55,7 @@ internal class CaptureQueueBridge(
 
     fun onServiceStarted(): Boolean = commands.trySend(Command.ServiceStarted).isSuccess
 
-    /** A fresh pairing clears a quarantined batch; an ordinary token sync must not. */
-    fun onAuthTokenAvailable(clearQuarantine: Boolean = true): Boolean =
-        commands.trySend(Command.AuthTokenAvailable(clearQuarantine)).isSuccess
+    fun onAuthTokenAvailable(): Boolean = commands.trySend(Command.AuthTokenAvailable).isSuccess
 
     fun close() {
         flushJob?.cancel()
@@ -110,8 +92,7 @@ internal class CaptureQueueBridge(
                     diagnosticLogger("Persistent capture queue dropped ${result.droppedOldestCount} oldest record(s)")
                 }
                 if (result.pendingPhysicalRecordCount >= uploader.runtimeConfig.batchSize &&
-                    !batchSuppressedUntilFlush &&
-                    !batchQuarantined
+                    !batchSuppressedUntilFlush
                 ) {
                     pipelineLogger(
                         "Phase5A: upload trigger=BATCH, pending=${result.pendingPhysicalRecordCount}, " +
@@ -119,7 +100,7 @@ internal class CaptureQueueBridge(
                     )
                     cancelFlush()
                     processUpload(TriggerSource.BATCH)
-                } else if (!batchSuppressedUntilFlush && !batchQuarantined) {
+                } else if (!batchSuppressedUntilFlush) {
                     scheduleFlushIfNeeded()
                 }
             }
@@ -139,40 +120,20 @@ internal class CaptureQueueBridge(
             pipelineLogger("Phase5A: upload trigger=STARTUP, pending=$pending")
             processUpload(TriggerSource.STARTUP)
         } else {
-            if (batchQuarantined) {
-                // The quarantined batch no longer exists; do not keep suppressing future captures.
-                batchQuarantined = false
-                persistQuarantine(false)
-            }
             pipelineLogger("Phase5A: startup queue empty")
         }
     }
 
-    private suspend fun processAuthTokenAvailable(command: Command.AuthTokenAvailable) {
+    private suspend fun processAuthTokenAvailable() {
         val pending = readPendingCount() ?: return
         if (pending > 0) {
-            val source = if (command.clearQuarantine) TriggerSource.REAUTH else TriggerSource.STARTUP
-            pipelineLogger("Phase5A: upload trigger=$source, pending=$pending")
-            processUpload(source)
-        } else if (batchQuarantined) {
-            batchQuarantined = false
-            persistQuarantine(false)
+            pipelineLogger("Phase5A: upload trigger=REAUTH, pending=$pending")
+            processUpload(TriggerSource.REAUTH)
         }
     }
 
     private suspend fun processUpload(source: TriggerSource) {
-        if (batchQuarantined && source != TriggerSource.REAUTH) {
-            // Partial acknowledgements leave the batch at the head unacknowledged so it is not
-            // silently lost; automatic triggers stay suppressed until an explicit re-auth.
-            pipelineLogger("Phase5A: upload skipped, reason=BATCH_QUARANTINED")
-            return
-        }
         if (source == TriggerSource.REAUTH) {
-            // A fresh pairing/re-authentication is an explicit recovery action for a quarantined batch.
-            if (batchQuarantined) {
-                batchQuarantined = false
-                persistQuarantine(false)
-            }
             batchSuppressedUntilFlush = false
         }
         if (source == TriggerSource.FLUSH) batchSuppressedUntilFlush = false
@@ -199,33 +160,13 @@ internal class CaptureQueueBridge(
         }
         if (pending == 0 || outcome is UploadOutcome.QueueEmpty) {
             batchSuppressedUntilFlush = false
-            if (batchQuarantined) {
-                batchQuarantined = false
-                persistQuarantine(false)
-            }
             cancelFlush()
             cancelRetry(resetBackoff = true)
             return
         }
 
-
         when (outcome) {
             is UploadOutcome.Uploaded -> Unit
-            is UploadOutcome.PartialAcknowledgement -> {
-                // Keep the batch at the queue head for review, but do not auto-retry it.
-                cancelFlush()
-                cancelRetry(resetBackoff = false)
-                batchSuppressedUntilFlush = true
-                if (!batchQuarantined) {
-                    batchQuarantined = true
-                    persistQuarantine(true)
-                }
-                pipelineLogger(
-                    "Phase5A: batch quarantined accepted=${outcome.accepted}, " +
-                        "skipped=${outcome.skipped}, sent=${outcome.sentCount}",
-                )
-                return
-            }
             is UploadOutcome.RetryableFailure -> {
                 cancelFlush()
                 batchSuppressedUntilFlush = true
@@ -317,19 +258,6 @@ internal class CaptureQueueBridge(
         null
     }
 
-    private suspend fun persistQuarantine(quarantined: Boolean) {
-        try {
-            // The marker must survive service teardown right after a partial acknowledgement.
-            withContext(NonCancellable) {
-                quarantineStore.setQuarantined(quarantined)
-            }
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: Exception) {
-            diagnosticLogger("Persisted upload quarantine write failed: ${error.javaClass.simpleName}")
-        }
-    }
-
     private fun retryDelaySeconds(attempt: Int): Long = when (attempt) {
         0 -> 20L
         1 -> 40L
@@ -343,7 +271,7 @@ internal class CaptureQueueBridge(
         data object ServiceStarted : Command
         data object FlushExpired : Command
         data object RetryExpired : Command
-        data class AuthTokenAvailable(val clearQuarantine: Boolean) : Command
+        data object AuthTokenAvailable : Command
     }
 
     private enum class TriggerSource { BATCH, FLUSH, STARTUP, RETRY, REAUTH }

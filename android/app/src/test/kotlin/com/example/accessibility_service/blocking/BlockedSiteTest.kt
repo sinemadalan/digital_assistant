@@ -20,14 +20,44 @@ class BlockedSiteTest {
     @Test
     fun matcherStoresHostAndNormalizedUrlAndMatchesSubpages() {
         val keys = BlockedSiteMatcher.keysFor("https://www.Example.com/gambling/?x=1")
-        assertEquals(listOf("example.com", "example.com/gambling/?x=1"), keys)
+        assertEquals(listOf("www.example.com", "www.example.com/gambling/?x=1"), keys)
 
         val blocked = keys.associateWith { "Gambling" }
-        assertEquals("Gambling", BlockedSiteMatcher.findReason(blocked, "https://example.com/other"))
-        assertEquals("Gambling", BlockedSiteMatcher.findReason(blocked, "https://EXAMPLE.com/gambling/?x=1"))
+        assertEquals("Gambling", BlockedSiteMatcher.findReason(blocked, "https://www.example.com/other"))
+        assertEquals("Gambling", BlockedSiteMatcher.findReason(blocked, "https://WWW.example.com/gambling/?x=1"))
         assertNull(BlockedSiteMatcher.findReason(blocked, "https://unrelated.example/"))
-        assertNull(BlockedSiteMatcher.findReason(blocked, "https://example.com.evil.test/"))
+        assertNull(BlockedSiteMatcher.findReason(blocked, "https://www.example.com.evil.test/"))
+        assertNull(BlockedSiteMatcher.findReason(blocked, "https://notwww.example.com/"))
+        // Blocking www.example.com must not block the parent host example.com.
+        assertNull(BlockedSiteMatcher.findReason(blocked, "https://example.com/"))
+    }
+
+    @Test
+    fun blockedDomainMatchesHostAndDotBoundarySubdomainsOnly() {
+        val blocked = mapOf("example.com" to "Gambling")
+        assertEquals("Gambling", BlockedSiteMatcher.findReason(blocked, "https://example.com/path"))
+        assertEquals("Gambling", BlockedSiteMatcher.findReason(blocked, "https://www.example.com/path"))
+        assertEquals("Gambling", BlockedSiteMatcher.findReason(blocked, "https://a.b.example.com:8443/path?x=1"))
         assertNull(BlockedSiteMatcher.findReason(blocked, "https://notexample.com/"))
+        assertNull(BlockedSiteMatcher.findReason(blocked, "https://example.com.evil.test/"))
+        assertNull(BlockedSiteMatcher.findReason(blocked, "https://example.org/"))
+        assertTrue(BlockedSiteMatcher.hostMatches("www.example.com", "example.com"))
+        assertFalse(BlockedSiteMatcher.hostMatches("notexample.com", "example.com"))
+    }
+
+    @Test
+    fun canonicalDomainRejectsSchemesPortsPathsAndInvalidLabels() {
+        assertEquals("example.com", BlockedSiteMatcher.canonicalDomain(" Example.COM. "))
+        assertEquals("sub.example.com", BlockedSiteMatcher.canonicalDomain("sub.example.com"))
+        assertNull(BlockedSiteMatcher.canonicalDomain(""))
+        assertNull(BlockedSiteMatcher.canonicalDomain("localhost"))
+        assertNull(BlockedSiteMatcher.canonicalDomain("https://example.com"))
+        assertNull(BlockedSiteMatcher.canonicalDomain("example.com/path"))
+        assertNull(BlockedSiteMatcher.canonicalDomain("example.com:443"))
+        assertNull(BlockedSiteMatcher.canonicalDomain("example..com"))
+        assertNull(BlockedSiteMatcher.canonicalDomain("-example.com"))
+        assertNull(BlockedSiteMatcher.canonicalDomain("127.0.0.1"))
+        assertNull(BlockedSiteMatcher.canonicalDomain("example.123"))
     }
 
     @Test
@@ -63,6 +93,25 @@ class BlockedSiteTest {
         assertEquals(entries, reopened.load(session))
 
         reopened.clear()
+        assertEquals(emptyMap<String, String>(), BlockedSiteStore(dataStore).load(session))
+    }
+
+    @Test
+    fun storeReplacesSnapshotAndEmptySnapshotClearsPersistedRules() = runTest {
+        val dataStore = FakePreferencesDataStore()
+        val session = BlockedSiteStore.sessionFingerprint("session-token")
+        val store = BlockedSiteStore(dataStore)
+        store.save(mapOf("example.com" to "Gambling", "other.com" to "Drugs"), session)
+
+        // A snapshot omitting a domain removes that domain from persisted storage.
+        store.save(mapOf("other.com" to "Updated"), session)
+        assertEquals(
+            mapOf("other.com" to "Updated"),
+            BlockedSiteStore(dataStore).load(session),
+        )
+
+        // An explicit empty snapshot clears all persisted rules.
+        store.save(emptyMap(), session)
         assertEquals(emptyMap<String, String>(), BlockedSiteStore(dataStore).load(session))
     }
 

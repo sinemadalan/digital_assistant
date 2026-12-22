@@ -32,8 +32,9 @@ class CaptureBinaryCodecTest {
                 CaptureBinaryCodec.encode(valid.copy(nodes = listOf(node().copy(parentIndex = invalid))))
             }
             val payload = CaptureBinaryCodec.encode(valid)
-            // After the parent index come the two booleans, null root/window markers and null sourceType.
-            ByteBuffer.wrap(payload).order(ByteOrder.BIG_ENDIAN).putInt(payload.size - 9, invalid)
+            // After the parent index come two booleans, null root/window/source markers and the
+            // 40-byte eventId string (4-byte length + 36-char UUID).
+            ByteBuffer.wrap(payload).order(ByteOrder.BIG_ENDIAN).putInt(payload.size - 49, invalid)
             assertThrows(CaptureCodecException::class.java) { CaptureBinaryCodec.decode(payload) }
         }
     }
@@ -60,11 +61,37 @@ class CaptureBinaryCodecTest {
     }
 
     @Test
-    fun versionTwoSocialPayloadStillDecodesAfterUpgrade() {
-        val encoded = CaptureBinaryCodec.encode(sampleCapture())
-        val legacy = encoded.copyOf(encoded.size - 1) // v3 appends a null sourceType marker
-        ByteBuffer.wrap(legacy).order(ByteOrder.BIG_ENDIAN).putInt(CaptureBinaryCodec.FORMAT_VERSION - 1)
-        assertEquals(sampleCapture(), CaptureBinaryCodec.decode(legacy))
+    fun legacyVersionTwoAndThreePayloadsDecodeWithStableGeneratedEventIds() {
+        val expected = sampleCapture()
+        val encodedV4 = CaptureBinaryCodec.encode(expected)
+
+        // v3 is v4 without the 40-byte eventId string (4-byte length + 36-char UUID).
+        val v3 = encodedV4.copyOf(encodedV4.size - 40)
+        ByteBuffer.wrap(v3).order(ByteOrder.BIG_ENDIAN).putInt(3)
+        val decodedV3 = CaptureBinaryCodec.decode(v3)
+        assertEquals(expected.copy(eventId = decodedV3.eventId), decodedV3)
+        assertEquals(decodedV3.eventId, CaptureBinaryCodec.decode(v3).eventId)
+
+        // v2 is v3 without the trailing null sourceType marker.
+        val v2 = v3.copyOf(v3.size - 1)
+        ByteBuffer.wrap(v2).order(ByteOrder.BIG_ENDIAN).putInt(2)
+        val decodedV2 = CaptureBinaryCodec.decode(v2)
+        assertEquals(expected.copy(eventId = decodedV2.eventId), decodedV2)
+        assertEquals(decodedV2.eventId, CaptureBinaryCodec.decode(v2).eventId)
+
+        // The queue supplies the record sequence, so identical legacy payloads get distinct stable IDs.
+        val firstRecordId = CaptureBinaryCodec.decode(v2, legacySequence = 1L).eventId
+        val secondRecordId = CaptureBinaryCodec.decode(v2, legacySequence = 2L).eventId
+        org.junit.Assert.assertNotEquals(firstRecordId, secondRecordId)
+        assertEquals(firstRecordId, CaptureBinaryCodec.decode(v2, legacySequence = 1L).eventId)
+    }
+
+    @Test
+    fun eventIdRoundTripsAndIsPartOfEncodedPayload() {
+        val capture = sampleCapture().copy(eventId = "11111111-1111-4111-8111-111111111111")
+        val decoded = CaptureBinaryCodec.decode(CaptureBinaryCodec.encode(capture))
+        assertEquals(capture, decoded)
+        assertEquals("11111111-1111-4111-8111-111111111111", decoded.eventId)
     }
 
     @Test
@@ -165,8 +192,9 @@ class CaptureBinaryCodecTest {
     @Test
     fun invalidBooleanMarkerIsRejected() {
         val payload = CaptureBinaryCodec.encode(sampleCapture()).clone()
-        // Tail: parent marker, isTargetApp, isSupportedEventType, root marker, window marker, source marker.
-        payload[payload.lastIndex - 4] = 2
+        // Tail: isTargetApp, isSupportedEventType, root marker, window marker, source marker,
+        // then the 40-byte eventId. isTargetApp sits 44 bytes before the last byte.
+        payload[payload.lastIndex - 44] = 2
 
         assertThrows(CaptureCodecException::class.java) { CaptureBinaryCodec.decode(payload) }
     }
@@ -174,7 +202,8 @@ class CaptureBinaryCodecTest {
     @Test
     fun invalidSourceTypeMarkerIsRejected() {
         val payload = CaptureBinaryCodec.encode(sampleCapture()).clone()
-        payload[payload.lastIndex] = 2
+        // The 40-byte eventId follows the sourceType marker.
+        payload[payload.lastIndex - 40] = 2
 
         assertThrows(CaptureCodecException::class.java) { CaptureBinaryCodec.decode(payload) }
     }

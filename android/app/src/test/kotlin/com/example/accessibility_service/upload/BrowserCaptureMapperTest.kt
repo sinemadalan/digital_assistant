@@ -1,7 +1,9 @@
 package com.example.accessibility_service.upload
 
 import com.example.accessibility_service.Util.BoundsInScreen
+import java.util.UUID
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -25,6 +27,8 @@ class BrowserCaptureMapperTest {
         )
 
         assertEquals("web", capture.sourceType)
+        assertNotNull(capture.eventId)
+        assertEquals(capture.eventId, UUID.fromString(capture.eventId).toString())
         assertEquals("com.android.chrome", capture.packageName)
         assertEquals("Chrome (Web)", capture.appName)
         assertEquals("WEB_NAVIGATION", capture.eventType)

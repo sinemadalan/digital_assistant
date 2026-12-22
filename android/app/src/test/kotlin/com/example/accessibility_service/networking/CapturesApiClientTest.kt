@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -56,17 +57,39 @@ class CapturesApiClientTest {
     }
 
     @Test
+    fun missingCommandsFieldStillReturnsSuccessWithNullSnapshot() = runTest {
+        val body = """
+            {
+              "accepted": 1,
+              "skipped": 0,
+              "config": {"batch_size": 30, "flush_seconds": 20}
+            }
+        """.trimIndent()
+        val result = client(FakeTransport(CapturesHttpResponse(200, body)))
+            .sendCaptures("token", listOf(sampleCapture()))
+
+        assertTrue(result is CapturesApiResult.Success)
+        val success = result as CapturesApiResult.Success
+        assertEquals(1, success.response.accepted)
+        assertNull(success.response.commands)
+    }
+
+    @Test
     fun classifiesMalformedTwoHundredBodyAsInvalidResponseAndPartialCountsAsSuccess() = runTest {
         assertTrue(
             client(FakeTransport(CapturesHttpResponse(200, "<html>ok</html>")))
                 .sendCaptures("token", listOf(sampleCapture())) is CapturesApiResult.InvalidResponse,
         )
-        val partial = client(FakeTransport(CapturesHttpResponse(200, validResponse(20, 2))))
+        val partial = client(FakeTransport(CapturesHttpResponse(200, validResponse(28, 2))))
             .sendCaptures("token", List(30) { sampleCapture(it) })
         assertTrue(partial is CapturesApiResult.Success)
         val success = partial as CapturesApiResult.Success
-        assertEquals(20, success.response.accepted)
+        assertEquals(28, success.response.accepted)
         assertEquals(2, success.response.skipped)
+        assertTrue(
+            client(FakeTransport(CapturesHttpResponse(200, validResponse(20, 2))))
+                .sendCaptures("token", List(30) { sampleCapture(it) }) is CapturesApiResult.InvalidResponse,
+        )
     }
 
     @Test

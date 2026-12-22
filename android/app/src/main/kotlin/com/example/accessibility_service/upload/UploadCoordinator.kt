@@ -2,6 +2,7 @@ package com.example.accessibility_service.upload
 
 import android.util.Log
 import com.example.accessibility_service.NativeTokenStore
+import com.example.accessibility_service.networking.BlockSiteCommand
 import com.example.accessibility_service.networking.CapturesApiClient
 import com.example.accessibility_service.networking.CapturesApiResult
 import com.example.accessibility_service.networking.InvalidRequestReason
@@ -47,16 +48,6 @@ sealed interface UploadOutcome {
         val acknowledgment: AcknowledgeResult,
     ) : UploadOutcome
 
-    /**
-     * The server accepted only part of the batch (or skipped some events). The batch stays
-     * unacknowledged in the queue and callers must stop automatic retries for it.
-     */
-    data class PartialAcknowledgement(
-        val accepted: Int,
-        val skipped: Int,
-        val sentCount: Int,
-    ) : UploadOutcome
-
     data class RetryableFailure(val reason: RetryableFailureReason) : UploadOutcome
     data class InvalidResponse(val reason: String) : UploadOutcome
     data class OtherHttpFailure(val statusCode: Int) : UploadOutcome
@@ -71,7 +62,8 @@ class UploadCoordinator internal constructor(
     private val notificationManager: AppNotificationManager? = null,
     private val onSuccessfulUpload: () -> Unit = {},
     private val pipelineLogger: (String) -> Unit = {},
-    private val onBlockCommand: (String, String) -> Unit = { _, _ -> },
+    /** Receives the full parsed block_url snapshot when `commands` is present. */
+    private val onBlockSnapshot: (List<BlockSiteCommand>) -> Unit = {},
 ) {
     constructor(
         tokenStore: NativeTokenStore,
@@ -80,7 +72,7 @@ class UploadCoordinator internal constructor(
         notificationManager: AppNotificationManager? = null,
         onSuccessfulUpload: () -> Unit = {},
         pipelineLogger: (String) -> Unit = { message -> Log.i(PHASE5A_TAG, message) },
-        onBlockCommand: (String, String) -> Unit = { _, _ -> },
+        onBlockSnapshot: (List<BlockSiteCommand>) -> Unit = {},
     ) : this(
         tokenStore = NativeTokenStoreAdapter(tokenStore),
         queue = PersistentEventQueueAdapter(queue),
@@ -88,7 +80,7 @@ class UploadCoordinator internal constructor(
         notificationManager = notificationManager,
         onSuccessfulUpload = onSuccessfulUpload,
         pipelineLogger = pipelineLogger,
-        onBlockCommand = onBlockCommand,
+        onBlockSnapshot = onBlockSnapshot,
     )
 
     private val uploadMutex = Mutex()
@@ -130,7 +122,7 @@ class UploadCoordinator internal constructor(
             is CapturesApiResult.Success -> {
                 pipelineLogger(
                     "Phase5A: upload accepted=${result.response.accepted}, " +
-                        "skipped=${result.response.skipped}",
+                        "skipped=${result.response.skipped}, duplicates=${result.response.duplicates}",
                 )
                 applyValidConfig(result.response.config.batchSize, result.response.config.flushSeconds)
                 try {
@@ -144,14 +136,13 @@ class UploadCoordinator internal constructor(
                 handleServerCommands(result.response.commands)
                 val sentCount = batch.captures.size
                 if (result.response.accepted != sentCount || result.response.skipped != 0) {
+                    // HTTP 200 always accounts for every submitted event. Accepted rows are
+                    // already stored and skipped rows are deterministically invalid; replaying
+                    // the batch would duplicate the accepted rows because the backend has no
+                    // ingestion deduplication yet. Acknowledge and keep the skipped count in logs.
                     pipelineLogger(
                         "Phase5A: partial acknowledgement accepted=${result.response.accepted}, " +
-                            "skipped=${result.response.skipped}, sent=$sentCount; batch quarantined",
-                    )
-                    return UploadOutcome.PartialAcknowledgement(
-                        accepted = result.response.accepted,
-                        skipped = result.response.skipped,
-                        sentCount = sentCount,
+                            "skipped=${result.response.skipped}, sent=$sentCount; acknowledging batch",
                     )
                 }
                 acknowledgeAcceptedBatch(
@@ -232,19 +223,32 @@ class UploadCoordinator internal constructor(
         }
     }
 
-    private fun handleServerCommands(commands: List<com.example.accessibility_service.networking.RawCaptureCommand>) {
-        if (commands.isEmpty()) return
-        val blockCommands = com.example.accessibility_service.networking.CaptureCommandInterpreter.parse(commands)
-        if (blockCommands.isEmpty()) return
-        pipelineLogger("Phase5A: applying ${blockCommands.size} block command(s)")
-        for (command in blockCommands) {
-            try {
-                onBlockCommand(command.url, command.reason)
-            } catch (error: kotlinx.coroutines.CancellationException) {
-                throw error
-            } catch (_: Exception) {
-                pipelineLogger("Phase5A: block command handler failed")
-            }
+    private fun handleServerCommands(
+        commands: List<com.example.accessibility_service.networking.RawCaptureCommand>?,
+    ) {
+        if (commands == null) {
+            pipelineLogger("Phase5A: commands snapshot absent; keeping existing block policy")
+            return
+        }
+        val blockCommands = try {
+            com.example.accessibility_service.networking.CaptureCommandInterpreter.parse(commands)
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            pipelineLogger("Phase5A: block command parsing failed; keeping existing block policy")
+            return
+        }
+        pipelineLogger(
+            "Phase5A: applying block snapshot: rawCommands=${commands.size}, " +
+                "validBlockUrls=${blockCommands.size}",
+        )
+        try {
+            // An explicit empty list clears all local blocks; absent commands never call this.
+            onBlockSnapshot(blockCommands)
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            pipelineLogger("Phase5A: block snapshot handler failed; keeping existing block policy")
         }
     }
 

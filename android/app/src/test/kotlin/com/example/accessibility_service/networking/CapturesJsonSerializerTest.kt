@@ -65,6 +65,7 @@ class CapturesJsonSerializerTest {
         val root = JSONObject(CapturesJsonSerializer.serialize(listOf(sampleCapture())))
         val event = root.getJSONArray("events").getJSONObject(0)
 
+        assertEquals("00000000-0000-4000-8000-000000000000", event.getString("eventId"))
         assertEquals("com.example.app0", event.getString("packageName"))
         assertEquals("Example 0", event.getString("appName"))
         assertEquals("TYPE_WINDOW_CONTENT_CHANGED", event.getString("eventType"))
@@ -74,7 +75,7 @@ class CapturesJsonSerializerTest {
         assertTrue(event.getBoolean("isSupportedEventType"))
         assertEquals(
             setOf(
-                "packageName", "appName", "eventType", "capturedAtDevice", "screenText", "nodes",
+                "eventId", "packageName", "appName", "eventType", "capturedAtDevice", "screenText", "nodes",
                 "isTargetApp", "isSupportedEventType", "rootPackageName", "windowBoundsInScreen",
             ),
             event.keyNames(),
@@ -115,13 +116,14 @@ class CapturesJsonSerializerTest {
         val event = JSONObject(CapturesJsonSerializer.serialize(listOf(capture)))
             .getJSONArray("events").getJSONObject(0)
 
+        assertEquals("00000000-0000-4000-8000-000000000000", event.getString("eventId"))
         assertEquals("web", event.getString("sourceType"))
         assertEquals("com.android.chrome", event.getString("packageName"))
         assertEquals("Chrome (Web)", event.getString("appName"))
         assertEquals("WEB_NAVIGATION", event.getString("eventType"))
         assertEquals(
             setOf(
-                "packageName", "appName", "eventType", "capturedAtDevice", "sourceType",
+                "eventId", "packageName", "appName", "eventType", "capturedAtDevice", "sourceType",
                 "nodes", "isTargetApp", "isSupportedEventType",
             ),
             event.keyNames(),

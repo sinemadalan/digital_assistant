@@ -7,13 +7,16 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
+import java.util.UUID
 
 class CaptureCodecException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
 object CaptureBinaryCodec {
-    // Version 2 remains readable so queued social captures survive the browser-source upgrade.
-    const val FORMAT_VERSION = 3
-    private const val LEGACY_FORMAT_VERSION = 2
+    // Versions 2 and 3 remain readable so queued captures survive the eventId upgrade.
+    const val FORMAT_VERSION = 4
+    private const val LEGACY_VERSION_3 = 3
+    private const val LEGACY_VERSION_2 = 2
     const val MAX_PAYLOAD_BYTES = 1024 * 1024
     const val MAX_STRING_BYTES = 16 * 1024
     const val MAX_SCREEN_TEXT_COUNT = 256
@@ -22,6 +25,7 @@ object CaptureBinaryCodec {
     fun encode(capture: QueuedCapture): ByteArray {
         require(capture.screenText.size <= MAX_SCREEN_TEXT_COUNT) { "Too many screen text entries." }
         require(capture.nodes.size <= MAX_NODE_COUNT) { "Too many capture nodes." }
+        require(capture.eventId.isNotBlank()) { "Capture eventId must not be blank." }
         capture.validateParentIndices()
 
         val output = ByteArrayOutputStream()
@@ -52,6 +56,7 @@ object CaptureBinaryCodec {
             data.writeBooleanByte(capture.windowBoundsInScreen != null)
             capture.windowBoundsInScreen?.let { data.writeBounds(it) }
             data.writeNullableString(capture.sourceType)
+            data.writeString(capture.eventId)
         }
 
         return output.toByteArray().also { payload ->
@@ -59,8 +64,13 @@ object CaptureBinaryCodec {
         }
     }
 
+    /**
+     * [legacySequence] keeps eventIds stable for records persisted in v2/v3 format, which did
+     * not store an eventId. The queue passes its record sequence; standalone decodes fall back
+     * to a payload-only digest.
+     */
     @Throws(CaptureCodecException::class)
-    fun decode(payload: ByteArray): QueuedCapture {
+    fun decode(payload: ByteArray, legacySequence: Long? = null): QueuedCapture {
         if (payload.size > MAX_PAYLOAD_BYTES) {
             throw CaptureCodecException("Payload exceeds the configured limit.")
         }
@@ -68,7 +78,7 @@ object CaptureBinaryCodec {
         try {
             val input = BinaryInput(payload)
             val version = input.readInt()
-            if (version != FORMAT_VERSION && version != LEGACY_FORMAT_VERSION) {
+            if (version != FORMAT_VERSION && version != LEGACY_VERSION_3 && version != LEGACY_VERSION_2) {
                 throw CaptureCodecException("Unsupported capture payload version: $version")
             }
 
@@ -92,6 +102,18 @@ object CaptureBinaryCodec {
                     parentIndex = if (input.readBooleanByte()) input.readInt() else null,
                 )
             }
+            val isTargetApp = input.readBooleanByte()
+            val isSupportedEventType = input.readBooleanByte()
+            val rootPackageName = input.readNullableString()
+            val windowBoundsInScreen = if (input.readBooleanByte()) input.readBounds() else null
+            val sourceType = if (version >= LEGACY_VERSION_3) input.readNullableString() else null
+            val eventId = if (version == FORMAT_VERSION) {
+                input.readString().also {
+                    if (it.isBlank()) throw CaptureCodecException("Capture eventId is blank.")
+                }
+            } else {
+                legacyEventId(payload, legacySequence)
+            }
             val capture = QueuedCapture(
                 packageName = packageName,
                 appName = appName,
@@ -99,11 +121,12 @@ object CaptureBinaryCodec {
                 capturedAtDevice = capturedAtDevice,
                 screenText = screenText,
                 nodes = nodes,
-                isTargetApp = input.readBooleanByte(),
-                isSupportedEventType = input.readBooleanByte(),
-                rootPackageName = input.readNullableString(),
-                windowBoundsInScreen = if (input.readBooleanByte()) input.readBounds() else null,
-                sourceType = if (version == FORMAT_VERSION) input.readNullableString() else null,
+                isTargetApp = isTargetApp,
+                isSupportedEventType = isSupportedEventType,
+                rootPackageName = rootPackageName,
+                windowBoundsInScreen = windowBoundsInScreen,
+                sourceType = sourceType,
+                eventId = eventId,
             )
             capture.validateParentIndices()
             if (input.hasRemaining()) {
@@ -115,6 +138,19 @@ object CaptureBinaryCodec {
         } catch (error: Exception) {
             throw CaptureCodecException("Malformed capture payload.", error)
         }
+    }
+
+    private fun legacyEventId(payload: ByteArray, sequence: Long?): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        digest.update(payload)
+        if (sequence != null) {
+            digest.update(ByteBuffer.allocate(Long.SIZE_BYTES).order(ByteOrder.BIG_ENDIAN).putLong(sequence).array())
+        }
+        val bytes = digest.digest()
+        bytes[6] = ((bytes[6].toInt() and 0x0F) or 0x40).toByte()
+        bytes[8] = ((bytes[8].toInt() and 0x3F) or 0x80).toByte()
+        val buffer = ByteBuffer.wrap(bytes)
+        return UUID(buffer.long, buffer.long).toString()
     }
 
     private fun DataOutputStream.writeBounds(bounds: BoundsInScreen) {

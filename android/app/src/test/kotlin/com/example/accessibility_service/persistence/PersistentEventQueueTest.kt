@@ -26,11 +26,12 @@ class PersistentEventQueueTest {
         queue.close()
 
         // Real V1 payload: four strings, text/node counts, two booleans, no structural fields.
-        // Three extra package bytes match V3's null root/window/source markers, keeping framing intact.
+        // V4 adds the null root/window/source markers (3 bytes) plus the 40-byte eventId string
+        // (4-byte length + 36-char UUID). Pad the package name so framing stays aligned.
         val oldPayload = ByteArrayOutputStream().also { bytes ->
             DataOutputStream(bytes).use { data ->
                 data.writeInt(1)
-                listOf(seed.packageName + "v1x", seed.appName, seed.eventType, seed.capturedAtDevice)
+                listOf(seed.packageName + "v1x" + "x".repeat(40), seed.appName, seed.eventType, seed.capturedAtDevice)
                     .forEach { value ->
                         val utf8 = value.toByteArray(Charsets.UTF_8)
                         data.writeInt(utf8.size)
@@ -622,6 +623,7 @@ class PersistentEventQueueTest {
         ),
         isTargetApp = true,
         isSupportedEventType = true,
+        eventId = "00000000-0000-4000-8000-${id.toString().padStart(12, '0')}",
     )
 
     private fun newFile(): File {
@@ -651,6 +653,7 @@ class PersistentEventQueueTest {
         ),
         isTargetApp = true,
         isSupportedEventType = true,
+        eventId = "00000000-0000-4000-8000-${id.toString().padStart(12, '0')}",
     )
 
     private companion object {

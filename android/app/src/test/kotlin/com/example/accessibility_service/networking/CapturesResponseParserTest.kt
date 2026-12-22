@@ -1,6 +1,7 @@
 package com.example.accessibility_service.networking
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
@@ -31,7 +32,54 @@ class CapturesResponseParserTest {
             sentEventCount = 1,
         )
 
-        assertEquals(listOf("{\"type\":\"noop\"}", "\"later\""), response.commands.map { it.json })
+        assertEquals(listOf("{\"type\":\"noop\"}", "\"later\""), response.commands?.map { it.json })
+    }
+
+    @Test
+    fun parsesDuplicatesAndLiveContractResponseWithFullSnapshot() {
+        val json = """
+            {
+              "accepted": 3,
+              "skipped": 2,
+              "duplicates": 1,
+              "skippedEvents": [
+                {"index": 1, "eventId": null, "reason": "invalid_event_id"},
+                {"index": 3, "eventId": "7065112e-6284-465e-94d0-5154384a939f", "reason": "invalid_event"}
+              ],
+              "config": {"batch_size": 30, "flush_seconds": 20},
+              "commands": [
+                {"type": "block_url", "id": "d5dcd196-42c2-4a6b-ab79-13f578e9c931", "domain": "example.com"},
+                {"type": "block_url", "id": "2e4a788d-ec1c-4ec9-b0be-42c62f05fd53", "domain": "other.com", "reason": "İdev"}
+              ]
+            }
+        """.trimIndent()
+
+        val response = CapturesResponseParser.parse(json, sentEventCount = 5)
+
+        assertEquals(3, response.accepted)
+        assertEquals(2, response.skipped)
+        assertEquals(1, response.duplicates)
+        val commands = response.commands ?: error("Expected commands snapshot")
+        assertEquals(2, commands.size)
+        assertEquals("example.com", org.json.JSONObject(commands[0].json).getString("domain"))
+        assertEquals("other.com", org.json.JSONObject(commands[1].json).getString("domain"))
+    }
+
+    @Test
+    fun missingNullOrNonArrayCommandsPreserveExistingPolicyWithoutRejectingAcknowledgement() {
+        val config = """{"batch_size":30,"flush_seconds":20}"""
+        val cases = listOf(
+            """{"accepted":1,"skipped":0,"config":$config}""",
+            """{"accepted":1,"skipped":0,"config":$config,"commands":null}""",
+            """{"accepted":1,"skipped":0,"config":$config,"commands":{}}""",
+            """{"accepted":1,"skipped":0,"config":$config,"commands":"not-an-array"}""",
+        )
+
+        for (json in cases) {
+            val response = CapturesResponseParser.parse(json, sentEventCount = 1)
+            assertEquals(1, response.accepted)
+            assertNull(response.commands)
+        }
     }
 
     @Test
@@ -109,24 +157,25 @@ class CapturesResponseParserTest {
     }
 
     @Test
-    fun acceptsPartialAndOverAccountedCountsForCoordinatorQuarantine() {
-        val partial = CapturesResponseParser.parse(validResponse(accepted = 29, skipped = 0), 30)
+    fun acceptsPartialAndAllSkippedCountsButRejectsUnaccountedTotals() {
+        val partial = CapturesResponseParser.parse(validResponse(accepted = 29, skipped = 1), 30)
         assertEquals(29, partial.accepted)
-        assertEquals(0, partial.skipped)
+        assertEquals(1, partial.skipped)
 
-        val skipped = CapturesResponseParser.parse(validResponse(accepted = 28, skipped = 2), 30)
-        assertEquals(28, skipped.accepted)
-        assertEquals(2, skipped.skipped)
+        val allSkipped = CapturesResponseParser.parse(validResponse(accepted = 0, skipped = 30), 30)
+        assertEquals(0, allSkipped.accepted)
+        assertEquals(30, allSkipped.skipped)
 
-        val overAccounted = CapturesResponseParser.parse(validResponse(accepted = 31, skipped = 0), 30)
-        assertEquals(31, overAccounted.accepted)
+        // accepted + skipped must equal the submitted element count on every HTTP 200.
+        assertInvalid(validResponse(accepted = 29, skipped = 0), sentCount = 30)
+        assertInvalid(validResponse(accepted = 31, skipped = 0), sentCount = 30)
+        assertInvalid(validResponse(accepted = 0, skipped = 0), sentCount = 1)
     }
 
     @Test
-    fun rejectsMissingOrMalformedRequiredConfigAndCommands() {
-        assertInvalid("""{"accepted":0,"skipped":0,"commands":[]}""")
-        assertInvalid("""{"accepted":0,"skipped":0,"config":{"batch_size":"30","flush_seconds":20},"commands":[]}""")
-        assertInvalid("""{"accepted":0,"skipped":0,"config":{"batch_size":30,"flush_seconds":20}}""")
+    fun rejectsMissingOrMalformedRequiredConfig() {
+        assertInvalid("""{"accepted":1,"skipped":0,"commands":[]}""")
+        assertInvalid("""{"accepted":1,"skipped":0,"config":{"batch_size":"30","flush_seconds":20},"commands":[]}""")
     }
 
     @Test

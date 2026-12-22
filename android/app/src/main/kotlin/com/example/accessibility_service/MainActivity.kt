@@ -14,7 +14,6 @@ import com.example.accessibility_service.deviceapps.DeviceAppsSyncWorker
 import com.example.accessibility_service.limits.AppLimitsRuntime
 import com.example.accessibility_service.screentime.ScreenTimeReader
 import com.example.accessibility_service.screentime.ScreenTimeSyncWorker
-import com.example.accessibility_service.upload.DataStoreUploadQuarantineStore
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -374,14 +373,6 @@ class MainActivity : FlutterActivity() {
         } catch (error: Exception) {
             Log.w("MainActivity", "Unable to clear website blacklist: ${error.javaClass.simpleName}")
         }
-        try {
-            // A fresh pairing/unpair is an explicit recovery action for a quarantined batch.
-            DataStoreUploadQuarantineStore(applicationContext).setQuarantined(false)
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: Exception) {
-            Log.w("MainActivity", "Unable to clear upload quarantine: ${error.javaClass.simpleName}")
-        }
     }
 
     private fun clearAuthInfo(result: MethodChannel.Result) {
@@ -448,7 +439,7 @@ class MainActivity : FlutterActivity() {
                     // A fresh pairing starts a new session; never inherit website rules from an old token.
                     clearWebsiteBlacklist()
                     AppLimitsRuntime.get(applicationContext).requestRefresh()
-                    CaptureAccessibilityService.notifyAuthTokenAvailable(clearQuarantine = true)
+                    CaptureAccessibilityService.notifyAuthTokenAvailable()
                     scheduleDeviceDataSync()
                     result.success(null)
                 } catch (e: CancellationException) {
